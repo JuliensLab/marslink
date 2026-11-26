@@ -21,6 +21,10 @@
 //   sens.rate            — second axis {mode:"inring"|"total", start,end,step}
 //   sens.placement       — "current" | {dateRangeDays, samples}
 //   sens.flow            — false | {budgetSec}
+//   settleMaxSec         — optional live-settle limit for this item (default
+//                          600 s; 3× the flow budget, 120–600 s, on flow items).
+//                          Set on the items whose fleets are large enough that
+//                          an honest converge can take longer.
 //   manual + note        — listed but not runnable by the runner (yet)
 //   estMin               — rough serial live-mode duration, for the panel
 
@@ -66,7 +70,23 @@
 // v9: ADDS ships-conc-10g — the ≈10 Gbps concentric companion (ridge R50 ≈
 // 9.8 Gbps, ≈57k sats) of the same probe measurement: Table 1's matched-
 // capacity concentric row (ship capacity+latency), 16 geometry cells.
-export const PLAN_VERSION = 9;
+// v10 (after the 2026-11 settle diagnosis): (1) the runner now colors links by
+// Capacity on every item that does not solve flow — with the default Flow
+// coloring the live pipeline solved max-flow after every links compute, and
+// each sizing/verification step of a flow-free item queued behind a solve
+// nobody read (the "did not settle within 600s" rows of v2/v3: R50 probe
+// cells, the fig9 heavy tail, the R120 fleet point). (2) REMOVED ships-conc-10g:
+// it was the same measurement as fig14-probes-conc (R50, 500 probes, 16 cells,
+// flow off), which now also feeds the concentric row of the 10 Gbps scenario
+// table. (3) ADDED fig14-probes-tran1 / -tran20 / -tran60 so every ring count
+// of that table has ship columns from the same 500-probe × 16-geometry field
+// (they came from 3,000-probe single-date manual saves at a 0.1 AU link
+// range). (4) The maximum link range is now a documented baseline entry, and
+// probe rows archive it together with kbps-resolution capacities. (5) The
+// simulation clock is pinned to PLAN_EPOCH_ISO before every unit — it used to
+// be whatever date the page happened to start on. (6) Optional per-item
+// settleMaxSec for the largest fleets.
+export const PLAN_VERSION = 10;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -88,11 +108,33 @@ export const PLAN_VERSION = 9;
 //
 // Shared overrides, each with its reason — DATA, not comments, so the plan
 // overview in the UI can show the why next to the what.
+// Reference epoch of every plan measurement (PLAN_VERSION 10). The app's clock
+// otherwise starts at "the next Earth→Mars departure window + 3 months",
+// counted from the day the page is opened — so the same plan, same inputs,
+// measured in a different synodic cycle sees a different relay phasing and
+// returns different numbers. 2027-01-30 is the clock the v2/v3 campaigns ran
+// on (opened July–August 2026); a page opened in November 2026 starts on
+// 2029-03-13 instead, where the same concentric R50 inputs measure 9.58 Gbps
+// with 56,766 satellites instead of 9.79 Gbps with 56,864. Pinned, the
+// November run reproduces the July fleet and capacity exactly. Noon UTC is the midpoint of that day's 24 h compute
+// window — the instant link geometry is evaluated at. The runner sets the
+// clock to this instant before every unit of every item and records it in
+// each set's `run` block.
+export const PLAN_EPOCH_ISO = "2027-01-30T12:00:00Z";
+
+// Rows flagged `runner: true` are not slider overrides: they document what the
+// runner itself pins (shown in the plan overview alongside the slider rows).
 export const BASE_DOC = [
+  { key: "simulation date (clock)", runner: true, value: PLAN_EPOCH_ISO, shown: "2027-01-30 12:00 UTC",
+    why: "A fixed reference epoch, set before every unit: the app clock otherwise starts from the day the page is opened (next departure window + 3 months), so a plan run in another synodic cycle measured a different relay phasing — the same concentric R50 inputs read 9.79 Gbps / 56,864 satellites on this clock and 9.58 Gbps / 56,766 on the 2029-03-13 clock a November-2026 page load starts with." },
+  { key: "display.links-colors", runner: true, value: "per item", shown: "Flow on flow items · Capacity otherwise",
+    why: "Flow coloring makes the live pipeline solve max-flow after every links compute, and the worker cannot be interrupted: on flow-free items every sizing and verification step waited for a solve nobody read (the \"did not settle within 600s\" rows of the v2/v3 campaigns)." },
   { key: "laser_technology.improvement-factor", value: 7, shown: "×128 (2^7)",
     why: "The paper's reference laser-technology factor — every quoted capacity is at ×128 and rescales linearly (§7)." },
   { key: "simulation.maxSatCount", value: 6, shown: "1,000,000 (10^6)",
     why: "Fleet cap raised above every item's need (the R→120 fleet tail approaches 3×10⁵ sats; 10 Gbps transfer rows ~10⁵): at the 100k default, heavy items truncate the build (\"too many satellites\") and measure a capped fleet." },
+  { key: "simulation.maxDistanceAU", value: 1, shown: "1 AU (the slider default)",
+    why: "No artificial range cut-off: capacity already falls as 1/d², so a long link is weak, not forbidden. This is also what a probe's \"connected\" flag depends on — at 0.1 AU (≡ the 0.5 Mbps contour at ×128) the 2-ring transfer field reads 68% connected, at 1 AU 100% with the far probes below 0.5 Mbps — so ship coverage is read from the archived capacity distribution at a stated threshold, never from the flag." },
   { key: "relay_type.planet_sizing", value: "auto", shown: "auto",
     why: "Planet rings must be sized BY the measured relay capacity (§11's sizing rule), not left at manual rates." },
   { key: "simulation.planet-placement", value: "Date", shown: "Date",
@@ -110,7 +152,7 @@ export const BASE_DOC = [
   { key: "adapted_eccentric_rings.junction-ring-mode", value: "auto", shown: "auto",
     why: "Junction rings grow empirically until each ring's two-route demand is met (§10)." },
 ];
-const BASE = Object.fromEntries(BASE_DOC.map((d) => [d.key, d.value]));
+const BASE = Object.fromEntries(BASE_DOC.filter((d) => !d.runner).map((d) => [d.key, d.value]));
 
 // Everything NOT listed in BASE_DOC or an item's own overrides is pinned to its
 // slidersData default by the runner — the documented design choice.
@@ -165,6 +207,7 @@ export const PAPER_PLAN = [
       flow: false,
     },
     heavy: true,
+    settleMaxSec: 1800,
     estMin: 15,
   },
   {
@@ -182,6 +225,7 @@ export const PAPER_PLAN = [
       placement: "current",
       flow: false,
     },
+    settleMaxSec: 1800, // the high-rate tail reaches ~2×10⁵ satellites
     estMin: 40,
   },
   // ── fig13: the MATCHED 1 Gbps geometry-grid trio (v7 rule). One capacity
@@ -265,6 +309,7 @@ export const PAPER_PLAN = [
       flow: { budgetSec: 120 },
     },
     heavy: true,
+    settleMaxSec: 1800,
     estMin: 20,
   },
   {
@@ -298,7 +343,9 @@ export const PAPER_PLAN = [
     note: "No dedicated sweep: every auto-sized entry in every set archives the sized rate (sized block) with earthSats/marsSats. Fitting N against √T across ALL sets validates Eq (13) over the full capacity range — an analysis step on data the other items already produce.",
   },
   // ── fig14 probe grids: coverage-probe capacity + latency DISTRIBUTIONS per
-  //    geometry cell, the three head-to-head scenarios at ≈10 Gbps / ×128.
+  //    geometry cell at ≈10 Gbps / ×128 — the three head-to-head scenarios
+  //    (2-ring, 40-ring, concentric R50) plus the remaining ring counts of the
+  //    10 Gbps scenario table (1, 20, 60 rings), all on the same field.
   //    probes: {count, seed} makes the runner enable + configure the coverage
   //    field for the item and FORCES live exec (the field is measured on the
   //    main thread against the displayed window — worker scenarios never build
@@ -334,12 +381,62 @@ export const PAPER_PLAN = [
       flow: false,
     },
     heavy: true,
+    settleMaxSec: 1800,
     estMin: 18,
+  },
+  {
+    id: "fig14-probes-tran1",
+    title: "Coverage probes ×16 geom — transfer 1 ring @ 10 Gbps",
+    feeds: "10 Gbps scenario table, ship columns — the single-ring (throughput-and-cost) case on the same probe field as the head-to-head trio",
+    family: "Contoured transfer",
+    sliders: { ...BASE },
+    probes: { count: 500, seed: 1 },
+    sens: {
+      ringSegs: [{ start: 1, end: 1, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "geometry-16",
+      flow: false,
+    },
+    estMin: 8,
+  },
+  {
+    id: "fig14-probes-tran20",
+    title: "Coverage probes ×16 geom — transfer 20 rings @ 10 Gbps",
+    feeds: "10 Gbps scenario table, ship columns — the 20-ring coverage fan",
+    family: "Contoured transfer",
+    sliders: { ...BASE },
+    probes: { count: 500, seed: 1 },
+    sens: {
+      ringSegs: [{ start: 20, end: 20, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "geometry-16",
+      flow: false,
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 14,
+  },
+  {
+    id: "fig14-probes-tran60",
+    title: "Coverage probes ×16 geom — transfer 60 rings @ 10 Gbps",
+    feeds: "10 Gbps scenario table, ship columns — the 60-ring coverage fan (≈92k satellites)",
+    family: "Contoured transfer",
+    sliders: { ...BASE },
+    probes: { count: 500, seed: 1 },
+    sens: {
+      ringSegs: [{ start: 60, end: 60, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "geometry-16",
+      flow: false,
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 22,
   },
   {
     id: "fig14-probes-conc",
     title: "Coverage probes ×16 geom — concentric R50 (≈10 Gbps)",
-    feeds: "Fig 14 / §13 G3 — concentric coverage at the matched capacity (ridge: R50 ≈ 9.8 Gbps)",
+    feeds: "Fig 14 / §13 G3 + the concentric row of the 10 Gbps scenario table — concentric coverage and ship service at the matched capacity (ridge: R50 ≈ 9.8 Gbps)",
     family: "Contoured concentric",
     sliders: { ...BASE },
     probes: { count: 500, seed: 1 },
@@ -350,6 +447,7 @@ export const PAPER_PLAN = [
       flow: false,
     },
     heavy: true,
+    settleMaxSec: 1800,
     estMin: 14,
   },
   {
@@ -366,22 +464,6 @@ export const PAPER_PLAN = [
       flow: false,
     },
     estMin: 8,
-  },
-  {
-    id: "ships-conc-10g",
-    title: "Ship service — concentric R50 probes ×16 geom (≈10 Gbps, Table 1 companion)",
-    feeds: "Table 1 concentric companion at the matched ≈10 Gbps capacity (ridge R50 ≈ 9.8 Gbps): per-ship access capacity and latency distributions vs the 1/2/20/40/60-ring transfer rows.",
-    family: "Contoured concentric",
-    sliders: { ...BASE },
-    probes: { count: 500, seed: 1 },
-    sens: {
-      ringSegs: [{ start: 50, end: 50, step: 1 }],
-      rate: null,
-      placement: "geometry-16",
-      flow: false,
-    },
-    heavy: true,
-    estMin: 14,
   },
   {
     id: "fig14-coverage",

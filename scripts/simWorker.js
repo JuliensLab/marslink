@@ -9,18 +9,18 @@
 // Loaded as an ES module worker:
 //   new Worker(new URL("./simWorker.js", import.meta.url), { type: "module" })
 
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.60";
-import { SimSatellites } from "./simSatellites.js?v=5.60";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.60";
-import { SimNetwork } from "./simNetwork.js?v=5.60";
-import { SimDeployment } from "./simDeployment.js?v=5.60";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.60";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.60";
-import { minOf } from "./simMath.js?v=5.60";
-import { buildFlowSummary } from "./simMaxFlow.js?v=5.60";
-import { linksToThumbData } from "./simThumbs.js?v=5.60";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.60";
-import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.60";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.61";
+import { SimSatellites } from "./simSatellites.js?v=5.61";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.61";
+import { SimNetwork } from "./simNetwork.js?v=5.61";
+import { SimDeployment } from "./simDeployment.js?v=5.61";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.61";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.61";
+import { minOf } from "./simMath.js?v=5.61";
+import { buildFlowSummary } from "./simMaxFlow.js?v=5.61";
+import { linksToThumbData } from "./simThumbs.js?v=5.61";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.61";
+import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.61";
 
 // --- State (initialized lazily on the first compute) ---
 let simLinkBudget = null;
@@ -286,6 +286,8 @@ function runPipeline({ requestId, windowIdx, configEpoch, uiConfig, satellitesCo
     t = performance.now();
     const fullNetworkData = simNetwork.getNetworkData(planets, satellites, possibleLinks, simLinkBudget.calctimeMs);
     mark("getNetworkData", t);
+    // Break the flow step down (graph build / simplify / solve / decomposition …).
+    for (const [k, v] of Object.entries(simNetwork.lastFlowTimings || {})) timings[`flow.${k}`] = v;
     if (!fullNetworkData.error) {
       t = performance.now();
       latencyData = simNetwork.calculateLatencies(fullNetworkData, 60 * 5);

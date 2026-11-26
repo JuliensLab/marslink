@@ -1,7 +1,7 @@
 // simNetwork.js — Thin orchestrator delegating to simTopology.js and simMaxFlow.js.
 
-import { TopologyBuilder } from "./simTopology.js?v=5.60";
-import { simplifyNetwork, desimplifyNetwork, computeMaxFlow, calculateLatencies } from "./simMaxFlow.js?v=5.60";
+import { TopologyBuilder } from "./simTopology.js?v=5.61";
+import { simplifyNetwork, desimplifyNetwork, computeMaxFlow, calculateLatencies } from "./simMaxFlow.js?v=5.61";
 
 export class SimNetwork {
   constructor(simLinkBudget, simSatellites) {
@@ -139,11 +139,18 @@ export class SimNetwork {
     // concentric-topology-aware skips simplification — it needs the original ring chains.
     const useSimplification = algorithm !== "concentric-topology-aware";
 
+    // Per-phase wall time of this solve (ms), surfaced by the worker in its
+    // "Worker phases" log as flow.* — the flow step used to be one opaque number.
+    const flowTimings = (this.lastFlowTimings = { buildGraph: Math.round(performance.now() - perfStart) });
+    let tPhase = performance.now();
+    const lap = (name) => { flowTimings[name] = Math.round(performance.now() - tPhase); tPhase = performance.now(); };
+
     // --- STEP 1: SIMPLIFY ---
     const simplificationStack = [];
     if (useSimplification) {
       simplifyNetwork(graph, capacities, latencies, source, sink, simplificationStack);
     }
+    lap("simplify");
 
     // --- STEP 2: RUN MAX FLOW ---
     // Uses the algorithm in simLinkBudget.flowAlgorithm (resolved per active relay
@@ -161,7 +168,14 @@ export class SimNetwork {
       nodeIds,
     });
 
+    lap("solve");
     if (maxFlowResult === null) return { links: [], maxFlowGbps: 0, error: "timed out" };
+    if (maxFlowResult.stats) {
+      // Solver-internal split of "solve" (push-relabel: main loop vs path decomposition).
+      flowTimings.solveMainLoop = maxFlowResult.stats.mainLoopMs;
+      flowTimings.solveDecomposition = maxFlowResult.stats.decompositionMs;
+      flowTimings.paths = maxFlowResult.stats.paths;
+    }
 
     // --- STEP 2b: EXPERIMENTAL-SOLVER CROSS-CHECK ---
     // concentric-topology-aware is EXPERIMENTAL (drops multi-hop planet-ring
@@ -208,6 +222,7 @@ export class SimNetwork {
     if (useSimplification) {
       desimplifyNetwork(graph, maxFlowResult.flows, simplificationStack);
     }
+    lap("desimplify");
 
     // --- STEP 4: OUTPUT GENERATION ---
     // Now graph and flows match the original physical satellites.
@@ -249,6 +264,7 @@ export class SimNetwork {
         });
       }
     });
+    lap("output");
     return {
       links: outputLinks,
       maxFlowGbps: maxFlowResult.maxFlow,

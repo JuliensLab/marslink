@@ -5,17 +5,17 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.60";
-import { LukashianClock } from "./lukashianTime.js?v=5.60";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.60";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.60";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.60";
-import { minOf } from "./simMath.js?v=5.60";
-import { buildFlowSummary } from "./simMaxFlow.js?v=5.60";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.60";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.60";
-import { archiveStore } from "./simArchiveStore.js?v=5.60";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC } from "./paperPlan.js?v=5.60";
+} from "./slidersData.js?v=5.61";
+import { LukashianClock } from "./lukashianTime.js?v=5.61";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.61";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.61";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.61";
+import { minOf } from "./simMath.js?v=5.61";
+import { buildFlowSummary } from "./simMaxFlow.js?v=5.61";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.61";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.61";
+import { archiveStore } from "./simArchiveStore.js?v=5.61";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.61";
 
 export class SimUi {
   constructor(simMain) {
@@ -376,7 +376,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.60").then((m) =>
+        import("./simFTrade.js?v=5.61").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -2291,8 +2291,13 @@ export class SimUi {
             // the flow budget is nonzero — force both for the run (snapshot-restored).
             if (needFlow) {
               const w = { "display.links-colors": "Flow" };
-              if (!(parseFloat(this.sliders.simulation?.calctimeSec?.value) > 0))
-                w["simulation.calctimeSec"] = Number.isFinite(flowMs) ? Math.min(20, Math.max(5, flowMs / 1000)) : 20;
+              // Solver budget for the run: at least the sweep's flow budget (capped
+              // at the slider's 20 s). The budget now bounds the WHOLE solve — main
+              // loop and path decomposition — so leaving the 5 s display default in
+              // place could turn large flow rows into "timed out" gaps.
+              const curBudget = parseFloat(this.sliders.simulation?.calctimeSec?.value);
+              const wantBudget = Number.isFinite(flowMs) ? Math.min(20, Math.max(5, flowMs / 1000)) : 20;
+              if (!(curBudget >= wantBudget)) w["simulation.calctimeSec"] = wantBudget;
               // Concentric contoured rings: push-relabel is the section default, but the
               // config may carry the EXPERIMENTAL concentric-topology-aware solver (which
               // under-reports flow on this family — see topologyAware.js) or edmonds-karp
@@ -2307,12 +2312,22 @@ export class SimUi {
                 }
               }
               this.applySliderValues(w);
+            } else if (this.sliders.display?.["links-colors"]?.querySelector?.("input[type=radio]:checked")?.value === "Flow") {
+              // No flow requested: don't let the display's link coloring buy one
+              // anyway. With Flow coloring the worker solves max-flow after every
+              // links compute and cannot be interrupted, so each sizing and
+              // verification step waits for a solve nobody reads. Capacity
+              // coloring needs links only (snapshot-restored after the run).
+              this.applySliderValues({ "display.links-colors": "Capacity" });
             }
             // Ceiling derives from the flow budget only when flow actually runs;
             // capacity-only scenarios get the full 10 min — the ceiling only
             // bites genuinely slow converges, and those rows now FAIL (below)
             // instead of archiving whatever state the timeout caught.
-            const LIVE_SETTLE_MS = needFlow && Number.isFinite(flowMs) ? Math.min(600000, Math.max(120000, flowMs * 3)) : 600000;
+            // A plan item may state its own limit (settleMaxSec → _liveSettleCapMs).
+            const LIVE_SETTLE_MS = this._liveSettleCapMs > 0
+              ? this._liveSettleCapMs
+              : needFlow && Number.isFinite(flowMs) ? Math.min(600000, Math.max(120000, flowMs * 3)) : 600000;
             // ── Hidden-tab-proof metronome. The whole live pipeline hangs off
             //    the rAF update loop (config consume → worker dispatch → sizing
             //    steps), and browsers pause rAF + collapse timers to ~1/min in
@@ -3993,6 +4008,18 @@ export class SimUi {
         portsPerProbe: item.probes.ports || 1,
       });
     }
+    // Link coloring per item. The live pipeline solves max-flow on EVERY window
+    // compute while links are colored by Flow (the display default — not part
+    // of the build baseline above), and the worker cannot be interrupted
+    // mid-solve: on a flow-free item every sizing and verification step queued
+    // behind a solve nobody reads. On the R50 probe grid that was two ~4 min
+    // solves per geometry cell — the "did not settle within 600s" rows of the
+    // v2/v3 campaigns. Flow items keep Flow; all others need links only. The
+    // user's own choice is put back when the plan run ends (_runPaperPlan).
+    this.applySliderValues({ "display.links-colors": item.sens.flow ? "Flow" : "Capacity" });
+    // Per-item live-settle limit (plan data: item.settleMaxSec) for fleets whose
+    // honest converge time exceeds the 10 min default; cleared when the run ends.
+    this._liveSettleCapMs = item.settleMaxSec > 0 ? item.settleMaxSec * 1000 : null;
     setCheck(item.family === "Contoured transfer" ? "sens-family-tran" : "sens-family-conc", true);
     // LIVE is the default and the guarantee: every scenario writes the real
     // sliders and waits for the live sim to converge, visible in the 3D view.
@@ -4064,6 +4091,19 @@ export class SimUi {
     }
   }
 
+  /**
+   * Set the simulation clock to an instant (default: the plan's reference
+   * epoch). The next update-loop pass sees a different compute window and
+   * rebuilds links for it; the unit's own slider writes follow immediately.
+   */
+  _planPinClock(date = new Date(PLAN_EPOCH_ISO)) {
+    const st = this.simMain?.simTime;
+    if (!st || !(date instanceof Date) || isNaN(date)) return;
+    st.initDate = new Date(date.getTime());
+    st.simMsSinceStart = 0;
+    st.previousRealMs = performance.now();
+  }
+
   _applyPlanBaseline(item) {
     this.resetAllDefaults({ "relay_type.selected": item.family, ...(item.sliders || {}) });
   }
@@ -4124,6 +4164,8 @@ export class SimUi {
       if (btn) btn.click(); else { this._onSweepComplete = null; resolve(); }
     });
     let preState = null;
+    let preLinkColors = null;
+    let preSimDate = null;
     try {
       await this._archiveReady; // archive store + set hooks ready
       // The sensitivity pane's controls wire on first open — make sure it is,
@@ -4133,6 +4175,11 @@ export class SimUi {
       if (this._isMeasureRunner()) document.querySelector('.mode-tab[data-mode="measure"]')?.click();
       // Snapshot the user's configuration; restored after the plan (finally).
       preState = this._archiveSnapshotConfig();
+      // Link coloring is a display control (outside the config snapshot) that
+      // _configurePlanItem sets per item — remember the user's choice.
+      preLinkColors = this.sliders.display?.["links-colors"]?.querySelector?.("input[type=radio]:checked")?.value || null;
+      // The runner pins the simulation clock per unit; the user's date comes back at the end.
+      preSimDate = this.simMain?.simTime?.getDate?.() || null;
       const appPin = new URL(import.meta.url).searchParams.get("v");
       const rerun = !opts.resume && document.getElementById("paper-plan-rerun")?.checked;
       // Resume mode: the work list is the interrupted sets, in archive order.
@@ -4205,7 +4252,7 @@ export class SimUi {
           set = this._archiveOpenSet({
             planId: item.id,
             name: item.title,
-            run: { exec: execMode, sens: item.sens, planVersion: PLAN_VERSION, app: appPin },
+            run: { exec: execMode, sens: item.sens, planVersion: PLAN_VERSION, app: appPin, epoch: PLAN_EPOCH_ISO },
             segsTotal: unitsTotal,
           });
         }
@@ -4213,6 +4260,10 @@ export class SimUi {
           for (let u = startUnit; u < unitsTotal; u++) {
             if (this._paperPlanStop) break;
             const ci = Math.floor(u / segs.length), si = u % segs.length;
+            // Same instant for every unit of every item (see PLAN_EPOCH_ISO):
+            // relay phasing must not depend on the day the page was opened, nor
+            // drift across a multi-hour campaign.
+            this._planPinClock();
             if (liveCells) {
               // Step the MAIN-UI placement sliders to this grid cell — the live
               // sim rebuilds to it, visibly, before the sweep runs. Real sliders:
@@ -4269,6 +4320,12 @@ export class SimUi {
       // Put the user's pre-plan configuration back (sliders + curves + rebuild).
       if (preState) {
         try { this._archiveApplyConfig?.(preState); if (statusEl) statusEl.textContent += " · your pre-plan config was restored"; } catch (e2) { console.error("[PaperPlan] restore failed:", e2); }
+      }
+      this._liveSettleCapMs = null; // per-item settle limit ends with the plan run
+      if (preSimDate) this._planPinClock(preSimDate); // back to the user's simulation date
+      // Link coloring was set per item (Flow only where the item solves flow).
+      if (preLinkColors) {
+        try { this.applySliderValues({ "display.links-colors": preLinkColors }); } catch {}
       }
       // Probe items toggled the coverage field per item — put back the user's
       // own persisted setting (the injected probe UI stores it in localStorage).
@@ -4429,8 +4486,17 @@ export class SimUi {
     this._archiveSizedFromLive = sizedFromLive;
     // Coverage-probe distributions (Monte-Carlo field), captured as flown when a
     // measurement exists: per-connected-probe capacity to the relay network and
-    // end-to-end to each planet (Mbps, rounded), plus the matching latencies.
+    // end-to-end to each planet (Mbps, to 1 kbps), plus the matching latencies.
     // Live-view only — sweeps never measure probes, so sweep entries carry none.
+    //
+    // "connected" means "a relay with a spare port lies within the maximum link
+    // range" — it is a statement about that range setting, not about usable
+    // service. The same 2-ring transfer field reads 68% connected at 0.1 AU and
+    // 100% at the 1 AU default, where the far probes simply carry < 0.5 Mbps
+    // (0.1 AU IS the 0.5 Mbps contour at ×128). So the range in force is
+    // recorded with every field, and capacities keep kbps resolution (whole-Mbps
+    // rounding archived those far probes as 0), letting coverage be read off at
+    // any capacity threshold instead of off the connect flag.
     const captureCoverage = () => {
       const meas = this.simMain?._probeMeas;
       if (!meas || !meas.summary || !meas.summary.total) return null;
@@ -4439,12 +4505,14 @@ export class SimUi {
         const f = 10 ** digits;
         return conn.map((p) => (Number.isFinite(p[key]) ? Math.round(p[key] * scale * f) / f : null));
       };
+      const maxRangeAU = this.simMain?.simLinkBudget?.maxDistanceAU;
       return {
         total: meas.summary.total,
         connected: meas.summary.connected,
-        capNetMbps: arr("capacityGbps", 1000, 0),
-        capEarthMbps: arr("capEarthGbps", 1000, 0),
-        capMarsMbps: arr("capMarsGbps", 1000, 0),
+        maxRangeAU: Number.isFinite(maxRangeAU) ? maxRangeAU : null,
+        capNetMbps: arr("capacityGbps", 1000, 3),
+        capEarthMbps: arr("capEarthGbps", 1000, 3),
+        capMarsMbps: arr("capMarsGbps", 1000, 3),
         latNetSec: arr("accessLatencySec", 1, 1),
         latEarthSec: arr("latEarthSec", 1, 1),
         latMarsSec: arr("latMarsSec", 1, 1),
@@ -4458,10 +4526,16 @@ export class SimUi {
       const rs = sm.routeSummary;
       const gbps = rs && rs.totalThroughput > 0 ? rs.totalThroughput / 1000 : (sm.maxFlowGbps || 0);
       const lat = sm.lastLatencyData;
-      // Earth↔Mars latency from the route walker's distribution (flow-free): the
-      // flow-based latMinMin/latP50Min need the max-flow solve, which rarely runs
-      // at save time — but every route already carries latencySeconds. Unweighted
-      // percentiles across routes, in minutes (the paper's route-distribution basis).
+      // RELAY-NETWORK latency from the route walker's distribution (flow-free):
+      // every route carries latencySeconds, summed over the relay chain it walks —
+      // planetary ring to planetary ring. It does NOT include the legs along the
+      // two planetary rings between each planet and the route's ends, so it is
+      // NOT Earth↔Mars latency: a 2-ring transfer system reads ≈32 min here (the
+      // light time along half a transfer ellipse) while its flow-solved
+      // end-to-end latency is ≈54 min best / ≈70 min median. End-to-end figures
+      // are latMinMin/latP50Min, which need the max-flow solve. Unweighted
+      // percentiles across routes, in minutes; latRouteScope names the basis so
+      // exports cannot mislabel it again.
       const rl = (rs && Array.isArray(rs.routes) ? rs.routes : [])
         .map((r) => r.latencySeconds).filter(Number.isFinite).sort((a, b) => a - b);
       const rq = (q) => {
@@ -4481,6 +4555,7 @@ export class SimUi {
         latRouteP10Min: rq(0.10),
         latRouteP50Min: rq(0.50),
         latRouteP90Min: rq(0.90),
+        latRouteScope: "relay network only (planetary-ring legs excluded)",
         totalCostM: costs && Number.isFinite(costs.totalCosts) ? Math.round(costs.totalCosts / 1e6) : null,
         costPerMbps: costs && Number.isFinite(costs.costPerMbps) ? costs.costPerMbps : null,
         launches: costs?.launchCount ?? null,
@@ -6171,7 +6246,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.60");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.61");
     let result = null;
     try {
       result = await solveBandDistribution({
