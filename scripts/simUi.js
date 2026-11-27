@@ -5,17 +5,17 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.63";
-import { LukashianClock } from "./lukashianTime.js?v=5.63";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.63";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.63";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.63";
-import { minOf } from "./simMath.js?v=5.63";
-import { buildFlowSummary } from "./simMaxFlow.js?v=5.63";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.63";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.63";
-import { archiveStore } from "./simArchiveStore.js?v=5.63";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.63";
+} from "./slidersData.js?v=5.64";
+import { LukashianClock } from "./lukashianTime.js?v=5.64";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.64";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.64";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.64";
+import { minOf } from "./simMath.js?v=5.64";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.64";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.64";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.64";
+import { archiveStore } from "./simArchiveStore.js?v=5.64";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.64";
 
 export class SimUi {
   constructor(simMain) {
@@ -376,7 +376,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.63").then((m) =>
+        import("./simFTrade.js?v=5.64").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -2492,7 +2492,10 @@ export class SimUi {
                 // flows + route-use accounting) — live flow entries used to archive
                 // no flow card at all.
                 flowSummary: flowFresh && Array.isArray(sm.lastNetworkData?.links)
-                  ? buildFlowSummary(sm.lastNetworkData.links, sm.maxFlowGbps || 0, sm.routeSummary?.routes)
+                  ? buildFlowSummary(sm.lastNetworkData.links, sm.maxFlowGbps || 0, sm.routeSummary?.routes,
+                      // Built link set + fleet → subnetwork-use accounting. Both belong to
+                      // the settled build (flowFresh), so they match the solved links.
+                      sm.lastPossibleLinks, sm.simSatellites?.getSatellites?.() || null)
                   : null,
                 // Thumbnail geometry from the LIVE state (links + current positions),
                 // the same shape the worker path returns — rendered at the shared
@@ -3816,6 +3819,7 @@ export class SimUi {
         fc.marsJunction ? `${bar(":")}  ${fmtM(fc.marsJunction.sumMbps)} · ${fc.marsJunction.links} links · ${r3(fc.marsJunction)} per link` : null,
         `${planet(fc.marsGround, "•")}  Mars ${fmtM((fc.marsGround?.side1 || 0) + (fc.marsGround?.side2 || 0))}`,
         ru ? `routes ${ru.routesUsed}/${ru.routeCount} used · ${ru.utilizationPct}% of route capacity (${ru.minUtilPct}|${ru.avgUtilPct}|${ru.maxUtilPct}%)` : null,
+        ...subnetUseLines(fc.subnetUse),
       ]);
     } else {
       html += `<div class="muted" style="font-size:11px; margin-top:4px;">flow: not computed for this run</div>`;
@@ -6246,7 +6250,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.63");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.64");
     let result = null;
     try {
       result = await solveBandDistribution({

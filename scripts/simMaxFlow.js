@@ -9,12 +9,12 @@
 // Swap algorithms by changing DEFAULT_ALGORITHM in interface.js or by
 // passing { algorithm: "push-relabel" | "edmonds-karp" } to computeMaxFlow().
 
-import { simplifyNetwork, desimplifyNetwork } from "./simFlowAlgorithms/networkSimplification.js?v=5.63";
-import { calculateLatencies } from "./simFlowAlgorithms/latencies.js?v=5.63";
-import { FLOW_ALGORITHMS, DEFAULT_ALGORITHM } from "./simFlowAlgorithms/interface.js?v=5.63";
-import { edmondsKarp } from "./simFlowAlgorithms/edmondsKarp.js?v=5.63";
-import { pushRelabel } from "./simFlowAlgorithms/pushRelabel.js?v=5.63";
-import { topologyAware } from "./simFlowAlgorithms/topologyAware.js?v=5.63";
+import { simplifyNetwork, desimplifyNetwork } from "./simFlowAlgorithms/networkSimplification.js?v=5.64";
+import { calculateLatencies } from "./simFlowAlgorithms/latencies.js?v=5.64";
+import { FLOW_ALGORITHMS, DEFAULT_ALGORITHM } from "./simFlowAlgorithms/interface.js?v=5.64";
+import { edmondsKarp } from "./simFlowAlgorithms/edmondsKarp.js?v=5.64";
+import { pushRelabel } from "./simFlowAlgorithms/pushRelabel.js?v=5.64";
+import { topologyAware } from "./simFlowAlgorithms/topologyAware.js?v=5.64";
 
 // Re-exports for existing callers
 export { simplifyNetwork, desimplifyNetwork, calculateLatencies };
@@ -93,13 +93,135 @@ export function routeFlowUtilization(routes, links) {
   };
 }
 
+// ── Subnetwork use ───────────────────────────────────────────────────────────
+// The system is five subnetworks in series: Earth ring, Earth-side intermediate
+// junction rings, relay network, Mars-side intermediate junction rings, Mars
+// ring. Order = the data path from Earth to Mars.
+export const SUBNET_ORDER = ["earthRing", "earthJunctionRings", "relay", "marsJunctionRings", "marsRing"];
+export const SUBNET_LABEL = {
+  earthRing: "Earth ring", earthJunctionRings: "Earth junction rings", relay: "relay network",
+  marsJunctionRings: "Mars junction rings", marsRing: "Mars ring", Earth: "Earth", Mars: "Mars",
+};
+const SUBNET_RANK = { Earth: 0, earthRing: 1, earthJunctionRings: 2, relay: 3, marsJunctionRings: 4, marsRing: 5, Mars: 6 };
+
+/** Subnetwork a node id belongs to ("Earth"/"Mars" for the planets), or null. */
+export function subnetOf(id) {
+  if (id === "Earth" || id === "Mars") return id;
+  if (typeof id !== "string" || !id.startsWith("ring_")) return null;
+  if (id.startsWith("ring_earth")) return "earthRing";
+  if (id.startsWith("ring_mars")) return "marsRing";
+  if (id.startsWith("ring_jctm")) return "marsJunctionRings"; // test before "ring_jct"
+  if (id.startsWith("ring_jct")) return "earthJunctionRings";
+  return "relay";
+}
+
+/**
+ * Subnetwork use: how much of each part of the built system the solved flow
+ * actually engages — the check that no part is carried as dead weight.
+ *
+ * Per subnetwork:
+ *   sats / satsUsed / satsUsedPct — its satellites, and how many carry traffic
+ *     (at least one link at the satellite has flow; flows are archived at
+ *     1 kbps resolution, so "used" means at least 1 kbps);
+ *   links / linksUsed / linksUsedPct — the same for its INTERNAL links (both
+ *     endpoints in the subnetwork);
+ *   capMbps / flowMbps / utilPct — built capacity summed over those internal
+ *     links, the flow they carry, and the ratio: the capacity-weighted mean
+ *     link utilization. 100% would mean every link runs full; a planetary ring
+ *     sized uniformly for the rate at the planet reads well below 100% because
+ *     its load falls with distance from the planet as traffic leaves on routes.
+ * Per interface (links joining two subnetworks, or a planet and its ring): the
+ * same link and capacity figures.
+ *
+ * @param {Array<{fromId, toId, gbpsCapacity}>} possibleLinks  every built link
+ * @param {Array<{fromId, toId, gbpsFlow}>}     flowLinks      solved links (flow > 0)
+ * @param {Iterable<{name: string}>|null}       satellites     the fleet; when
+ *        absent the population is the set of link endpoints (a satellite with
+ *        no link at all is then not counted).
+ */
+export function subnetworkUse(possibleLinks, flowLinks, satellites) {
+  if (!Array.isArray(possibleLinks) || !possibleLinks.length || !Array.isArray(flowLinks)) return null;
+  const flowByPair = new Map();
+  for (const l of flowLinks) {
+    const f = (l.gbpsFlow || 0) * 1000;
+    if (f > 0) flowByPair.set(l.fromId + "|" + l.toId, f);
+  }
+  const blank = () => ({ links: 0, linksUsed: 0, capMbps: 0, flowMbps: 0 });
+  const nets = {}, ifaces = {};
+  const usedSat = new Set(), seenSat = new Set();
+  for (const l of possibleLinks) {
+    const a = subnetOf(l.fromId), b = subnetOf(l.toId);
+    if (!a || !b) continue;
+    const f = flowByPair.get(l.fromId + "|" + l.toId) ?? flowByPair.get(l.toId + "|" + l.fromId) ?? 0;
+    let g;
+    if (a === b) g = nets[a] || (nets[a] = blank());
+    else {
+      const key = SUBNET_RANK[a] <= SUBNET_RANK[b] ? `${a}|${b}` : `${b}|${a}`;
+      g = ifaces[key] || (ifaces[key] = blank());
+    }
+    g.links++;
+    g.capMbps += (l.gbpsCapacity || 0) * 1000;
+    seenSat.add(l.fromId); seenSat.add(l.toId);
+    if (f > 0) { g.linksUsed++; g.flowMbps += f; usedSat.add(l.fromId); usedSat.add(l.toId); }
+  }
+  // Satellite population per subnetwork: the fleet when given, else link endpoints.
+  const pop = {}, popUsed = {};
+  const count = (id) => {
+    const k = subnetOf(id);
+    if (!k || k === "Earth" || k === "Mars") return;
+    pop[k] = (pop[k] || 0) + 1;
+    if (usedSat.has(id)) popUsed[k] = (popUsed[k] || 0) + 1;
+  };
+  let fromFleet = false;
+  if (satellites && typeof satellites[Symbol.iterator] === "function") {
+    for (const s of satellites) { const id = typeof s === "string" ? s : s?.name; if (id) { count(id); fromFleet = true; } }
+  }
+  if (!fromFleet) for (const id of seenSat) count(id);
+  const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
+  const finish = (g) => ({
+    links: g.links, linksUsed: g.linksUsed, linksUsedPct: pct(g.linksUsed, g.links),
+    capMbps: Math.round(g.capMbps), flowMbps: Math.round(g.flowMbps), utilPct: pct(g.flowMbps, g.capMbps),
+  });
+  const subnets = {};
+  let fleet = 0, fleetUsed = 0;
+  for (const k of SUBNET_ORDER) {
+    if (!pop[k] && !nets[k]) continue;
+    const sats = pop[k] || 0, used = popUsed[k] || 0;
+    fleet += sats; fleetUsed += used;
+    subnets[k] = { sats, satsUsed: used, satsUsedPct: pct(used, sats), ...finish(nets[k] || blank()) };
+  }
+  const interfaces = {};
+  for (const key of Object.keys(ifaces).sort((x, y) => {
+    const [xa, xb] = x.split("|"), [ya, yb] = y.split("|");
+    return SUBNET_RANK[xa] - SUBNET_RANK[ya] || SUBNET_RANK[xb] - SUBNET_RANK[yb];
+  })) interfaces[key] = finish(ifaces[key]);
+  return {
+    basis: "max-flow; used = carries at least 1 kbps",
+    population: fromFleet ? "fleet" : "link endpoints",
+    fleet: { sats: fleet, satsUsed: fleetUsed, satsUsedPct: pct(fleetUsed, fleet) },
+    subnets, interfaces,
+  };
+}
+
+/** Text lines for the cards (live Flow card and the archive viewer). */
+export function subnetUseLines(su) {
+  if (!su || !su.subnets) return [];
+  const p = (v) => (v == null ? "—" : `${v.toFixed(v >= 99.95 || v === 0 ? 0 : 1)}%`).padStart(6);
+  const rows = SUBNET_ORDER.filter((k) => su.subnets[k]).map((k) => {
+    const n = su.subnets[k];
+    return `${SUBNET_LABEL[k].padEnd(21)}${p(n.satsUsedPct)} of ${n.sats.toLocaleString()} sats ·${p(n.utilPct)} of link capacity`;
+  });
+  return [`In use, by subnetwork (fleet: ${su.fleet.satsUsedPct ?? "—"}% of ${su.fleet.sats.toLocaleString()} sats carry traffic)`, ...rows];
+}
+
 /**
  * Flow-card aggregates from a solved link set: per-planet ground flows, junction
- * flow bundles per side, and the route accounting above. Shared by the worker
+ * flow bundles per side, the route accounting above, and the subnetwork-use
+ * accounting (when the built link set is supplied). Shared by the worker
  * scenario path and the live capture so every archived flow result — sweep,
  * paper plan, or live sim — records the same shape.
  */
-export function buildFlowSummary(links, maxFlowGbps, routes) {
+export function buildFlowSummary(links, maxFlowGbps, routes, possibleLinks = null, satellites = null) {
   if (!Array.isArray(links)) return null;
   const isRelay = (id) => id && id.startsWith("ring_") && !id.startsWith("ring_earth") && !id.startsWith("ring_mars");
   const ground = (planet) => {
@@ -126,6 +248,7 @@ export function buildFlowSummary(links, maxFlowGbps, routes) {
     earthGround: ground("Earth"), marsGround: ground("Mars"),
     earthJunction: jct("ring_earth"), marsJunction: jct("ring_mars"),
     routeUse: routeFlowUtilization(routes, links),
+    subnetUse: possibleLinks ? subnetworkUse(possibleLinks, links, satellites) : null,
   };
 }
 

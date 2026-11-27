@@ -9,18 +9,18 @@
 // Loaded as an ES module worker:
 //   new Worker(new URL("./simWorker.js", import.meta.url), { type: "module" })
 
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.63";
-import { SimSatellites } from "./simSatellites.js?v=5.63";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.63";
-import { SimNetwork } from "./simNetwork.js?v=5.63";
-import { SimDeployment } from "./simDeployment.js?v=5.63";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.63";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.63";
-import { minOf } from "./simMath.js?v=5.63";
-import { buildFlowSummary } from "./simMaxFlow.js?v=5.63";
-import { linksToThumbData } from "./simThumbs.js?v=5.63";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.63";
-import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.63";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.64";
+import { SimSatellites } from "./simSatellites.js?v=5.64";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.64";
+import { SimNetwork } from "./simNetwork.js?v=5.64";
+import { SimDeployment } from "./simDeployment.js?v=5.64";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.64";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.64";
+import { minOf } from "./simMath.js?v=5.64";
+import { buildFlowSummary } from "./simMaxFlow.js?v=5.64";
+import { linksToThumbData } from "./simThumbs.js?v=5.64";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.64";
+import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.64";
 
 // --- State (initialized lazily on the first compute) ---
 let simLinkBudget = null;
@@ -589,7 +589,7 @@ function runScenario({ requestId, scenarioId, uiConfig, simDate, sizingDate, flo
     // sweep, paper plan, or live — records the same shape, including how many of
     // the capacity step's routes carried flow and at what fraction of capacity.
     if (!flowError && Array.isArray(fullNetworkData.links)) {
-      flowSummary = buildFlowSummary(fullNetworkData.links, maxFlowGbps, routeSummary?.routes);
+      flowSummary = buildFlowSummary(fullNetworkData.links, maxFlowGbps, routeSummary?.routes, possibleLinks, satellites);
     }
   }
 

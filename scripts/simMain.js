@@ -1,25 +1,25 @@
 // simMain.js
 
-import { SimUi } from "./simUi.js?v=5.63";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.63";
-import { SimTime } from "./simTime.js?v=5.63";
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.63";
-import { SimSatellites } from "./simSatellites.js?v=5.63";
-import { SimDeployment } from "./simDeployment.js?v=5.63";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.63";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.63";
-import { SimNetwork } from "./simNetwork.js?v=5.63";
+import { SimUi } from "./simUi.js?v=5.64";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.64";
+import { SimTime } from "./simTime.js?v=5.64";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.64";
+import { SimSatellites } from "./simSatellites.js?v=5.64";
+import { SimDeployment } from "./simDeployment.js?v=5.64";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.64";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.64";
+import { SimNetwork } from "./simNetwork.js?v=5.64";
 // Import both SimDisplay implementations with unique names
-import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.63";
-import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.63";
-import { generateReport } from "./reportGenerator.js?v=5.63";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.63";
-import { minOf, maxOf } from "./simMath.js?v=5.63";
-import { routeFlowUtilization } from "./simMaxFlow.js?v=5.63";
-import { SimFlightController } from "./simFlightController.js?v=5.63";
-import { SimProbeController } from "./simProbeController.js?v=5.63";
-import { findDepartureWindows } from "./simTransfer.js?v=5.63";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.63";
+import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.64";
+import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.64";
+import { generateReport } from "./reportGenerator.js?v=5.64";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.64";
+import { minOf, maxOf } from "./simMath.js?v=5.64";
+import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.64";
+import { SimFlightController } from "./simFlightController.js?v=5.64";
+import { SimProbeController } from "./simProbeController.js?v=5.64";
+import { findDepartureWindows } from "./simTransfer.js?v=5.64";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.64";
 
 export class SimMain {
   // Clamp argument to [-1, 1] to prevent NaN from Math.asin domain errors
@@ -72,7 +72,7 @@ export class SimMain {
     if (typeof window !== "undefined") window.simMain = this;
 
     // --- Worker + triple-buffered window cache (-1/0/+1) ---
-    this.simWorker = new Worker(new URL("./simWorker.js?v=5.63", import.meta.url), { type: "module" });
+    this.simWorker = new Worker(new URL("./simWorker.js?v=5.64", import.meta.url), { type: "module" });
     this.simWorker.onmessage = (event) => this.handleWorkerMessage(event);
     this.simWorker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
     this.simWorker.postMessage({ type: "init" });
@@ -1995,6 +1995,12 @@ export class SimMain {
         // lattice paths the route walker didn't quote.
         const routeUse = networkData?.links ? routeFlowUtilization(rs?.routes, networkData.links) : null;
         this._lastRouteUse = routeUse;
+        // Subnetwork use: share of each subnetwork's satellites that carry
+        // traffic and share of its built link capacity the flow occupies.
+        const subnetUse = networkData?.links && Array.isArray(this.lastPossibleLinks)
+          ? subnetworkUse(this.lastPossibleLinks, networkData.links, this.simSatellites?.getSatellites?.() || null)
+          : null;
+        this._lastSubnetUse = subnetUse;
 
         html += `<div class="metric-sub">${pct(actualFlowMbps, rs ? rs.totalThroughput : earthCapTotal)} of capacity${routeUse ? ` · routes ${routeUse.routesUsed}/${routeUse.routeCount} used · ${routeUse.utilizationPct}% of route capacity` : ""}</div>`;
 
@@ -2031,6 +2037,7 @@ export class SimMain {
         html += jctLine(mJct, `${fmtMbps(mJctFlow)}, ${pct(mJctFlow, mJct.sum)}`);
         html += planetLine(marsFlow.side1, "\u2022", marsFlow.side2, `${fmtMbps(marsFlowTotal)}, ${pct(marsFlowTotal, marsCapTotal)}`, 2);
         if (routeUse) html += `routes ${routeUse.routesUsed}/${routeUse.routeCount} used \u00b7 ${routeUse.utilizationPct}% of route capacity (${routeUse.minUtilPct}|${routeUse.avgUtilPct}|${routeUse.maxUtilPct}%)\n`;
+        for (const line of subnetUseLines(subnetUse)) html += `${line}\n`;
         html += `</pre>`;
 
         // Expanded flow diagram \u2014 vertical Earth\u2192relay\u2192Mars data path as SVG, the same
