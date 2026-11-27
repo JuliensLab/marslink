@@ -10,6 +10,7 @@
 import { simulateFleet } from "./simFleet.js?v=5.65";
 import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.65";
 import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.65";
+import { allocateShipMesh } from "./simShipNetwork.js?v=5.65";
 
 // Default manufacturing ramp (interplanetary Starships built per year). The UI
 // (editable chart) will overwrite this; it just makes the overlay show something
@@ -134,18 +135,24 @@ export class SimFlightController {
    * One self-contained fleet measurement for the archive. A fleet of `ships`
    * spacecraft, all launched on the Earth→Mars window that is in flight at
    * `simDate` (real transfer orbits, departures spread by `sigmaDays`), is
-   * attached to the given backbone once per entry of `terminals` (laser
-   * terminals per ship: 1 = every ship needs its own link to the relay
-   * network; 3 = one link toward the network and two to other ships). Does not
-   * touch this controller's own fleet or settings.
+   * attached to the given backbone once per entry of `terminals`, the number of
+   * laser terminals per ship:
+   *   1 — one terminal, pointed at the relay network;
+   *   3 — one terminal pointed at the relay network and two at other ships.
+   * In both cases every ship points its network terminal at the nearest relay
+   * satellite that has a terminal the backbone left free, one ship per free
+   * terminal, shortest links first. With three terminals the ships are also
+   * chained to their neighbours, so traffic can leave through any ship's link.
+   * Does not touch this controller's own fleet or settings.
    *
-   * Per connected ship: hops to the relay network, the rate of its access
-   * chain, and its rate to each planet both on one route (widest path) and with
-   * the traffic split over several routes (capped maximum flow), the latter
-   * limited by the access chain. Each ship is measured as if alone on the
-   * network (ships served first, no sharing of a chain between ships).
+   * Ships are served first (the best case): the relay network carries no other
+   * traffic. Reported per fleet: the combined rate when every ship transmits at
+   * once (a maximum flow from all ships to the planet), and per ship the rate of
+   * its own link and what that link reaches at the planet on one route and on
+   * several. With three terminals, also the rate of one ship transmitting alone
+   * through its neighbours' links, on a sample of ships.
    */
-  measureFleet({ earthEle, marsEle, planets, satellites, possibleLinks, simLinkBudget, simDate, ships = 300, terminals = [1, 3], sigmaDays = 10, seed = 1 }) {
+  measureFleet({ earthEle, marsEle, planets, satellites, possibleLinks, simLinkBudget, simDate, ships = 300, terminals = [1, 3], sigmaDays = 10, seed = 1, sample = 12 }) {
     if (!earthEle || !marsEle || !possibleLinks || !possibleLinks.length) return null;
     const DAY = 86400000;
     // The window in flight at simDate: the last Earth→Mars departure before it.
@@ -161,29 +168,89 @@ export class SimFlightController {
       sigmaDays, seed,
     });
     const inTransit = fleet.shipsInTransitAt(simDate);
+    const range = simLinkBudget.maxDistanceAU;
     const out = { date: simDate.toISOString(), window: win.toISOString().slice(0, 10), shipsBuilt: ships, shipsInTransit: inTransit.length,
-      sigmaDays, seed, maxRangeAU: Number.isFinite(simLinkBudget.maxDistanceAU) ? simLinkBudget.maxDistanceAU : null, byTerminals: {} };
+      sigmaDays, seed, maxRangeAU: Number.isFinite(range) ? range : null, satellites: satellites.length, byTerminals: {} };
     if (!inTransit.length) return out;
-    const rooted = extractRootedBackbone({ planets, satellites, possibleLinks, simLinkBudget, planetPortBudget: 1e6 });
+    // Ships attach to relay satellites only (planetPortBudget 0): the planets'
+    // own gateways are not part of what is being measured.
+    const rooted = extractRootedBackbone({ planets, satellites, possibleLinks, simLinkBudget, planetPortBudget: 0 });
     const r3 = (v, scale) => (Number.isFinite(v) ? Math.round(v * scale * 1000) / 1000 : null);
+    const r4 = (v) => Math.round(v * 1e4) / 1e4;
+    const rate = (au) => simLinkBudget.calculateGbps(simLinkBudget.convertAUtoKM(au));
+    const kindOf = (id) => (id === "Earth" || id === "Mars" ? "planet" : id.startsWith("ring_earth") ? "earthRing" : id.startsWith("ring_mars") ? "marsRing" : id.startsWith("ring_jct") ? "junction" : "relay");
+    // Where a ship can attach: relay satellites with a terminal the backbone left free.
+    out.accessNodes = {};
+    for (const n of rooted) {
+      if (!(n.freePorts > 0)) continue;
+      const a = (out.accessNodes[kindOf(n.ringName || n.id)] ||= { nodes: 0, ports: 0 });
+      a.nodes++; a.ports += n.freePorts;
+    }
+    // One ship on its own link never loads a planetary ring, so for that figure
+    // the ring counts as the planet (and saves walking thousands of ring hops).
+    // A whole fleet can load it: the fleet figures go all the way to the planet.
+    const isEarth = (id) => id === "Earth" || id.startsWith("ring_earth");
+    const isMars = (id) => id === "Mars" || id.startsWith("ring_mars");
+    const atEarth = (id) => id === "Earth";
+    const atMars = (id) => id === "Mars";
+    // Every ship's network terminal: the same allocation for all terminal counts.
+    const shipNodes = buildShipNodes(inTransit, simDate, 1);
+    const res = computeShipAccessStats({ rooted, shipNodes, simLinkBudget, maxRangeAU: range, possibleLinks });
+    const own = res.perShip.filter((q) => q.connected);
+    const reqs = own.map((q) => ({ rootId: q.rootId, limitGbps: q.capacityGbps }));
+    const toEarth = multipathRates(possibleLinks, reqs, isEarth);
+    const toMars = multipathRates(possibleLinks, reqs, isMars);
+    const relayLinks = res.alloc.links.map((l) => ({ fromId: l.from, toId: l.to, gbpsCapacity: rate(l.distanceAU) }));
+    const ownCap = new Map(res.alloc.links.map((l) => [l.to, rate(l.distanceAU)]));
     for (const t of terminals) {
-      const shipNodes = buildShipNodes(inTransit, simDate, t);
-      const res = computeShipAccessStats({ rooted, shipNodes, simLinkBudget, maxRangeAU: simLinkBudget.maxDistanceAU, possibleLinks });
-      const conn = res.perShip.filter((p) => p.connected);
-      const reqs = conn.map((p) => ({ rootId: p.rootId, limitGbps: p.capacityGbps }));
-      const toEarth = multipathRates(possibleLinks, reqs, (id) => id === "Earth" || id.startsWith("ring_earth"));
-      const toMars = multipathRates(possibleLinks, reqs, (id) => id === "Mars" || id.startsWith("ring_mars"));
-      out.byTerminals[t] = {
-        total: res.summary.total, connected: res.summary.connected,
-        hops: conn.map((p) => p.hops),
-        capNetMbps: conn.map((p) => r3(p.capacityGbps, 1000)),
-        capEarthMbps: conn.map((p) => r3(p.capEarthGbps, 1000)),
-        capMarsMbps: conn.map((p) => r3(p.capMarsGbps, 1000)),
-        capEarthMultiMbps: conn.map((p, i) => r3(toEarth[i], 1000)),
-        capMarsMultiMbps: conn.map((p, i) => r3(toMars[i], 1000)),
-        latEarthSec: conn.map((p) => r3(p.latEarthSec, 1)),
-        latMarsSec: conn.map((p) => r3(p.latMarsSec, 1)),
+      const mesh = t > 1 ? allocateShipMesh({ shipNodes, ports: t - 1, maxRangeAU: range }) : [];
+      const meshLinks = mesh.map((l) => ({ fromId: l.from, toId: l.to, gbpsCapacity: rate(l.distanceAU) }));
+      // Ships that can reach the relay network: through their own link or a neighbour's.
+      const nb = new Map(shipNodes.map((n) => [n.id, []]));
+      for (const l of mesh) { nb.get(l.from).push(l.to); nb.get(l.to).push(l.from); }
+      const hops = new Map();
+      let frontier = shipNodes.filter((n) => ownCap.has(n.id)).map((n) => n.id);
+      for (const id of frontier) hops.set(id, 1);
+      while (frontier.length) {
+        const next = [];
+        for (const id of frontier) for (const m of nb.get(id)) if (!hops.has(m)) { hops.set(m, hops.get(id) + 1); next.push(m); }
+        frontier = next;
+      }
+      const reached = shipNodes.filter((n) => hops.has(n.id));
+      // The whole fleet at once: every ship sending as much as it can.
+      const feed = reached.map((n) => ({ fromId: "__fleet", toId: n.id, gbpsCapacity: 1e9 }));
+      const whole = possibleLinks.concat(relayLinks, meshLinks, feed);
+      const all = [{ rootId: "__fleet", limitGbps: 1e9 }];
+      const entry = {
+        total: shipNodes.length, connected: reached.length, ownLink: own.length,
+        fleetToEarthMbps: reached.length ? r3(multipathRates(whole, all, atEarth)[0], 1000) : 0,
+        fleetToMarsMbps: reached.length ? r3(multipathRates(whole, all, atMars)[0], 1000) : 0,
+        rootKinds: own.reduce((m, q) => { const k = kindOf(q.rootId); m[k] = (m[k] || 0) + 1; return m; }, {}),
+        relayLinkAU: res.alloc.links.map((l) => r4(l.distanceAU)),
+        hops: reached.map((n) => hops.get(n.id)),
+        capNetMbps: own.map((q) => r3(q.capacityGbps, 1000)),
+        capEarthMbps: own.map((q) => r3(q.capEarthGbps, 1000)),
+        capMarsMbps: own.map((q) => r3(q.capMarsGbps, 1000)),
+        capEarthMultiMbps: own.map((q, i) => r3(toEarth[i], 1000)),
+        capMarsMultiMbps: own.map((q, i) => r3(toMars[i], 1000)),
+        latEarthSec: own.map((q) => r3(q.latEarthSec, 1)),
+        latMarsSec: own.map((q) => r3(q.latMarsSec, 1)),
       };
+      if (mesh.length) {
+        entry.shipLinks = mesh.length;
+        entry.shipLinkAU = mesh.map((l) => r4(l.distanceAU));
+        // One ship transmitting alone, the others silent but relaying: limited by
+        // its own terminals (its network link plus its links to neighbours).
+        const step = Math.max(1, Math.floor(reached.length / Math.max(1, sample)));
+        const picks = reached.filter((n, i) => i % step === 0).slice(0, sample);
+        const out3 = new Map(shipNodes.map((n) => [n.id, ownCap.get(n.id) || 0]));
+        for (const l of meshLinks) { out3.set(l.fromId, out3.get(l.fromId) + l.gbpsCapacity); out3.set(l.toId, out3.get(l.toId) + l.gbpsCapacity); }
+        const net = possibleLinks.concat(relayLinks, meshLinks);
+        const one = picks.map((n) => ({ rootId: n.id, limitGbps: out3.get(n.id) }));
+        entry.aloneEarthMbps = Array.from(multipathRates(net, one, atEarth), (v) => r3(v, 1000));
+        entry.aloneMarsMbps = Array.from(multipathRates(net, one, atMars), (v) => r3(v, 1000));
+      }
+      out.byTerminals[t] = entry;
     }
     return out;
   }

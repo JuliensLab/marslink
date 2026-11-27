@@ -106,15 +106,20 @@
 // simulator can settle; fig9-transfer keeps its ring counts 1–20 and no longer
 // asks for 40 rings at 500–4000 Mbps (fleets of up to 5×10⁵ satellites).
 // (4) Probe rows carry the multi-path rate to each planet beside the single-path
-// one. (5) FLEET block: items with `fleet: {ships, terminals}` place a fleet on
-// (fleet sizes 200 and 1,000 ships in flight to Mars: the paper's assumption for
-// the mid-2030s and for 2040)
-// real transfer orbits (the window in flight on the plan date) on each settled
-// build and attach it with the stated terminals per ship (1 = each ship needs
-// its own link to the relay network; 3 = one link toward the network, two to
-// other ships). On table1-transfer-10g, table1-conc-10g and the new
-// v1-fleet-conc-1g. Geometry-grid items cannot carry it (planets pinned by
-// angle would not match the ships' orbits).
+// one. (5) FLEET block: items with `fleet: {ships, terminals}` place a fleet
+// (200 and 1,000 ships in flight to Mars: the paper's assumption for 2035 and
+// for 2040) on real transfer orbits (the window in flight on the date measured)
+// on each settled build. Every ship points one terminal at the nearest relay
+// satellite with a free terminal, one ship per free terminal; with `terminals`
+// 3 it also keeps two for neighbouring ships, which chains the convoy. Ships
+// are served first (the relay network carries nothing else): the block records
+// the combined rate of the whole fleet transmitting at once, each ship's own
+// link, and one ship transmitting alone through its neighbours. On
+// table1-transfer-10g, table1-conc-10g and the new v1-fleet-conc-1g.
+// Geometry-grid items cannot carry it (planets pinned by angle would not match
+// the ships' orbits). (6) Items may list `dates`: the same build measured at
+// several instants instead of the plan epoch (v1-fleet-conc-1g follows its
+// fleet at one, three, five and seven months after departure).
 export const PLAN_VERSION = 12;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
@@ -562,11 +567,12 @@ export const PAPER_PLAN = [
   },
   {
     id: "v1-fleet-conc-1g",
-    title: "V1 fleet service — concentric R22 on the plan date (≈1 Gbps)",
-    feeds: "Staged-plan section: service to a fleet in transit at the V1 point. Fleets of 200 and of 1,000 spacecraft on real transfer orbits (the window in flight on the plan date), attached with 1 and with 3 laser terminals per ship; per-ship reach, hops, rate (one route and split over routes) and latency.",
+    title: "V1 fleet service — concentric R22 along one transit (≈1 Gbps)",
+    feeds: "Staged-plan section: service to a fleet in transit at the V1 point. Fleets of 200 and of 1,000 spacecraft on real transfer orbits (the window of 30 October 2026), followed at one, three, five and seven months after departure; each ship with one laser terminal toward the relay network, alone or with two more toward neighbouring ships. Combined rate of the fleet, rate per ship, link distances, latency.",
     family: "Contoured concentric",
     sliders: { ...BASE },
     fleet: { ships: [200, 1000], terminals: [1, 3] },
+    dates: ["2026-11-30T12:00:00Z", "2027-01-30T12:00:00Z", "2027-03-30T12:00:00Z", "2027-05-30T12:00:00Z"],
     sens: {
       ringSegs: [{ start: 22, end: 22, step: 1 }],
       rate: null,

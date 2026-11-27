@@ -4310,13 +4310,18 @@ export class SimUi {
         // one live sweep. Non-grid items have a single implicit cell.
         const execMode = this._planExecMode();
         const liveCells = execMode === "live" ? this._planLiveCells(item.sens.placement) : null;
-        const cells = liveCells || [null];
+        // An item may instead list `dates`: the same build measured at several
+        // instants (a fleet followed along its transit). One cell per date.
+        const dateCells = !liveCells && Array.isArray(item.dates) && item.dates.length ? item.dates.map((d) => ({ date: d })) : null;
+        const cells = liveCells || dateCells || [null];
         const unitsTotal = cells.length * segs.length;
         const unitLabel = (u) => {
           const ci = Math.floor(u / segs.length), si = u % segs.length;
           return liveCells
             ? `cell E${cells[ci].e}/M${cells[ci].m} (${ci + 1}/${cells.length}) segment ${si + 1}/${segs.length}`
-            : `segment ${si + 1}/${segs.length}`;
+            : dateCells
+              ? `date ${String(cells[ci].date).slice(0, 10)} (${ci + 1}/${cells.length}) segment ${si + 1}/${segs.length}`
+              : `segment ${si + 1}/${segs.length}`;
         };
         // Plan drift: if the plan or the execution mode changed since the
         // interrupted run (plan version, unit count, exec), the stored progress
@@ -4362,8 +4367,9 @@ export class SimUi {
             const ci = Math.floor(u / segs.length), si = u % segs.length;
             // Same instant for every unit of every item (see PLAN_EPOCH_ISO):
             // relay phasing must not depend on the day the page was opened, nor
-            // drift across a multi-hour campaign.
-            this._planPinClock();
+            // drift across a multi-hour campaign. Items with `dates` pin each
+            // of their own instants instead.
+            this._planPinClock(dateCells ? new Date(cells[ci].date) : undefined);
             if (liveCells) {
               // Step the MAIN-UI placement sliders to this grid cell — the live
               // sim rebuilds to it, visibly, before the sweep runs. Real sliders:

@@ -181,3 +181,51 @@ export function accessChain(shipId, attachment) {
   }
   return { hops, rootId: cur }; // cur is the first non-ship (backbone) ancestor
 }
+
+/**
+ * Ship-to-ship links for a fleet whose ships each keep `ports` terminals for
+ * other ships (a ship's remaining terminal points at the relay network and is
+ * allocated separately).
+ *
+ * Shortest pairs first; a ship takes at most `ports` links, and a link that
+ * would only close a loop among ships already joined is skipped, so that every
+ * link extends the network. With two terminals per ship the result is a chain
+ * running along the convoy (several chains if the fleet is split beyond range).
+ *
+ * @returns {Array<{from:string, to:string, distanceAU:number}>}
+ */
+export function allocateShipMesh({ shipNodes, ports = 2, maxRangeAU = Infinity, feasible }) {
+  const S = shipNodes.length;
+  if (S < 2 || ports < 1) return [];
+  const range2 = maxRangeAU * maxRangeAU;
+  const x = new Float64Array(S), y = new Float64Array(S), z = new Float64Array(S);
+  for (let i = 0; i < S; i++) { const q = shipNodes[i].position; x[i] = q.x; y[i] = q.y; z[i] = q.z; }
+  // All pairs within range (half a million for 1,000 ships), shortest first.
+  const P = (S * (S - 1)) / 2;
+  const d2 = new Float64Array(P), pi = new Int32Array(P), pj = new Int32Array(P);
+  let n = 0;
+  for (let i = 0; i < S; i++) {
+    for (let j = i + 1; j < S; j++) {
+      const dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j], e = dx * dx + dy * dy + dz * dz;
+      if (e <= range2) { d2[n] = e; pi[n] = i; pj[n] = j; n++; }
+    }
+  }
+  const order = new Uint32Array(n);
+  for (let k = 0; k < n; k++) order[k] = k;
+  order.sort((a, b) => d2[a] - d2[b] || a - b);
+  const left = new Int32Array(S).fill(ports);
+  const parent = new Int32Array(S);
+  for (let i = 0; i < S; i++) parent[i] = i;
+  const find = (a) => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+  const links = [];
+  for (let q = 0; q < n && links.length < S - 1; q++) {
+    const k = order[q], i = pi[k], j = pj[k];
+    if (left[i] <= 0 || left[j] <= 0) continue;
+    const ri = find(i), rj = find(j);
+    if (ri === rj) continue;
+    if (feasible && !feasible(shipNodes[i].position, shipNodes[j].position)) continue;
+    parent[ri] = rj; left[i]--; left[j]--;
+    links.push({ from: shipNodes[i].id, to: shipNodes[j].id, distanceAU: Math.sqrt(d2[k]) });
+  }
+  return links;
+}
