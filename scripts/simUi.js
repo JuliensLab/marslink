@@ -1117,8 +1117,28 @@ export class SimUi {
     if (modeRow) modeRow.style.display = fam === "Contoured transfer" ? "flex" : "none";
   }
 
+  /**
+   * A range input silently clamps a value above its `max`. Sweeps and plan
+   * items legitimately go beyond the interactive range (120 relay rings on a
+   * slider that stops at 100; multi-Gbps in-ring rates), so lift `max` before
+   * writing. The originals are restored when the run finishes
+   * (this._sensWidenedMaxes, drained in the sweep's finally block).
+   */
+  _liftSliderMax(fullId, v) {
+    const [sec, id] = fullId.split(".");
+    const input = this.sliders[sec]?.[id];
+    if (input && input.max !== "" && Number.isFinite(+input.max) && +v > +input.max) {
+      if (!this._sensWidenedMaxes) this._sensWidenedMaxes = new Map();
+      if (!this._sensWidenedMaxes.has(input)) this._sensWidenedMaxes.set(input, input.max);
+      input.max = String(v);
+    }
+  }
+
   applySimpleDefaults(ringCount, options = {}) {
     const selKey = SimUi.RELAY_TYPE_SECTIONS[this.getSelectedRelayType()] || "adapted_rings";
+    // The ring-count slider stops at 100. Without lifting it, a request for 120
+    // rings built 100 while the row stayed labelled 120.
+    this._liftSliderMax("relay_type.ringcount", ringCount);
 
     // Seed the Earth/Mars in-ring worst-case rate at half the analytic relay capacity
     // (a planet injects at one gateway → its ring carries half). This is only a starting
@@ -1247,13 +1267,7 @@ export class SimUi {
     // attribute — so lift `max` first. Originals are restored when the run finishes
     // (this._sensWidenedMaxes, drained in the restore/finally block).
     const setSweptSlider = (fullId, v) => {
-      const [sec, id] = fullId.split(".");
-      const input = this.sliders[sec]?.[id];
-      if (input && input.max !== "" && Number.isFinite(+input.max) && +v > +input.max) {
-        if (!this._sensWidenedMaxes) this._sensWidenedMaxes = new Map();
-        if (!this._sensWidenedMaxes.has(input)) this._sensWidenedMaxes.set(input, input.max);
-        input.max = String(v);
-      }
+      this._liftSliderMax(fullId, v);
       this.applySliderValues({ [fullId]: v });
     };
     // The second sweep axis means route count (concentric) or in-ring worst-case
@@ -1960,7 +1974,15 @@ export class SimUi {
           // (ring_earth / ring_mars / every relay AND junction ring), in build order.
           // The flat satCount alone forced chord-law reconstruction in the analysis.
           const ringSats = (res.resultTreesData || []).map((o) => ({ ring: o.ringName || "?", sats: o.satCount || 0 }));
+          // Relay rings actually BUILT, counted from the fleet (planetary and
+          // junction rings excluded). A row's ring count is this number, never
+          // the value the sweep asked for.
+          const relayRingsBuilt = (res.resultTreesData || []).filter((o) => {
+            const rn = o.ringName || "";
+            return rn && rn !== "ring_earth" && rn !== "ring_mars" && !rn.startsWith("ring_jct");
+          }).length;
           const metrics = {
+            relayRingsBuilt,
             sats: res.satellitesCount,
             // jctSats/junctionRings: the intermediate junction rings (ring_jct_) —
             // kept OUT of relaySats so relay-only scaling laws stay uncontaminated.
@@ -2143,7 +2165,9 @@ export class SimUi {
               const m = {
                 ...(res.measureFailed ? { measureFailed: res.measureFailed } : {}),
                 relayType: s.archiveRelayType,
-                ringCount: s.resolvedRingCount,
+                // Built count first; the asked-for value is kept beside it.
+                ringCount: metrics.relayRingsBuilt || s.resolvedRingCount,
+                ringCountAsked: s.resolvedRingCount,
                 routeCount: s.routeCount ?? null,
                 satCount: res.satellitesCount || 0,
                 // Backbone link count when the exec path knows it (live: always;
@@ -2188,7 +2212,7 @@ export class SimUi {
               const fam = relayAbbrev(s.archiveRelayType);
               // Ring count: the swept value, else the resolved live count — a
               // name must always say family AND ring count, never "cur".
-              const tag = `sweep: ${fam ? fam + " " : ""}${s.ringCount ?? s.resolvedRingCount ?? "?"} rings${s.techUserVal != null ? " · " + s.techUserVal + "x" : ""}${s.routeCount != null ? " · " + s.routeCount + " " + secondAxisMeta.unit : ""} · ${s.placement.label}${res.measureFailed ? " · ⚠ FAILED" : ""}`;
+              const tag = `sweep: ${fam ? fam + " " : ""}${metrics.relayRingsBuilt || (s.ringCount ?? s.resolvedRingCount ?? "?")} rings${s.techUserVal != null ? " · " + s.techUserVal + "x" : ""}${s.routeCount != null ? " · " + s.routeCount + " " + secondAxisMeta.unit : ""} · ${s.placement.label}${res.measureFailed ? " · ⚠ FAILED" : ""}`;
               // Per-measurement thumbnails: capacity always, flow only when a flow
               // solve actually ran (flowSummary exists iff it did). ~15–40 KB each,
               // IndexedDB-only — the JSON export strips them.
@@ -2474,6 +2498,15 @@ export class SimUi {
                     : String(a) === String(b);
                   if (!same) drift.push(`${k}: built ${b} ≠ intended ${a}`);
                 }
+              }
+              // Count the relay rings of the fleet itself: the slider snapshot
+              // above cannot see a clamp (both sides read the clamped value).
+              if (typeof s.ringCount === "number") {
+                const built = (sm.resultTrees || []).filter((o) => {
+                  const rn = o.ringName || "";
+                  return rn && rn !== "ring_earth" && rn !== "ring_mars" && !rn.startsWith("ring_jct");
+                }).length;
+                if (built > 0 && built !== s.ringCount) drift.push(`relay rings: built ${built} ≠ intended ${s.ringCount}`);
               }
               const failReasons = [];
               if (!settled) failReasons.push(`did not settle within ${Math.round(LIVE_SETTLE_MS / 1000)}s`);

@@ -96,7 +96,16 @@
 // synodic geometry (its latency follows the light-time floor, so a single
 // date near opposition would flatter it next to the geometry-flat transfer
 // rows).
-export const PLAN_VERSION = 11;
+// v12: (1) the relay ring count is no longer clamped at the slider's limit of
+// 100: a sweep value of 120 used to build 100 rings while the row stayed
+// labelled 120 (the "R120" point of fig5-fleet in v11 is a 100-ring fleet).
+// Rows now record the ring count counted from the built fleet, keep the value
+// asked for beside it, and fail when the two differ. (2) ADDED fig5-ridge-flow:
+// the concentric scaling series with the flow solve on. (3) ADDED
+// fig9-transfer-r40: the 40-ring transfer series at in-ring rates the
+// simulator can settle; fig9-transfer keeps its ring counts 1–20 and no longer
+// asks for 40 rings at 500–4000 Mbps (fleets of up to 5×10⁵ satellites).
+export const PLAN_VERSION = 12;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -221,6 +230,22 @@ export const PAPER_PLAN = [
     estMin: 15,
   },
   {
+    id: "fig5-ridge-flow",
+    title: "Concentric scaling with the flow solve on (ring counts 10–120)",
+    feeds: "Concentric scaling figure and the sizing law: DELIVERED (max-flow) capacity against fleet size, next to the routed capacity of fig5-ridge / fig5-fleet. Above about 60 rings the routes deliver less than the relay rings could carry (92% at 50 rings, 70% at 95): this item measures how much of that the flow solver recovers, which decides the capacity the sizing law is fitted on. Every row also carries the subnetwork-use block.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: 10, end: 30, step: 10 }, { start: 40, end: 60, step: 10 }, { start: 70, end: 120, step: 25 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 120 },
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 45,
+  },
+  {
     id: "fig9-transfer",
     title: "Transfer S² series (fixed R × in-ring rate)",
     feeds: "Fig 9, Eq (12) constants, §9.4",
@@ -229,14 +254,30 @@ export const PAPER_PLAN = [
     sens: {
       ringSegs: [
         { start: 1, end: 1, step: 1 }, { start: 2, end: 2, step: 1 }, { start: 4, end: 4, step: 1 },
-        { start: 10, end: 10, step: 1 }, { start: 20, end: 20, step: 1 }, { start: 40, end: 40, step: 1 },
+        { start: 10, end: 10, step: 1 }, { start: 20, end: 20, step: 1 },
       ],
       rate: { mode: "inring", start: 500, end: 4000, step: 875 },
       placement: "current",
       flow: false,
     },
     settleMaxSec: 1800, // the high-rate tail reaches ~2×10⁵ satellites
-    estMin: 40,
+    estMin: 90,
+  },
+  {
+    id: "fig9-transfer-r40",
+    title: "Transfer S² series at 40 rings (in-ring rate 100–400 Mbps)",
+    feeds: "Transfer scaling figure, 40-ring series. fig9-transfer asks for 500–4000 Mbps per ring at every ring count, which at 40 rings means fleets of 170,000 to 520,000 satellites: above about 230,000 one links computation takes 5 to 7 minutes and a scenario cannot settle. This item measures the same law at 40 rings on fleets of about 80,000 to 160,000 satellites.",
+    family: "Contoured transfer",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: 40, end: 40, step: 1 }],
+      rate: { mode: "inring", start: 100, end: 400, step: 100 },
+      placement: "current",
+      flow: false,
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 50,
   },
   // ── fig13: the MATCHED 1 Gbps geometry-grid trio (v7 rule). One capacity
   //    point across all three systems — conc R22 ≈ 1.03 Gbps on the measured
