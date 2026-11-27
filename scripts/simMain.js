@@ -1,25 +1,25 @@
 // simMain.js
 
-import { SimUi } from "./simUi.js?v=5.65";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.65";
-import { SimTime } from "./simTime.js?v=5.65";
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.65";
-import { SimSatellites } from "./simSatellites.js?v=5.65";
-import { SimDeployment } from "./simDeployment.js?v=5.65";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.65";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.65";
-import { SimNetwork } from "./simNetwork.js?v=5.65";
+import { SimUi } from "./simUi.js?v=5.66";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.66";
+import { SimTime } from "./simTime.js?v=5.66";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.66";
+import { SimSatellites } from "./simSatellites.js?v=5.66";
+import { SimDeployment } from "./simDeployment.js?v=5.66";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.66";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.66";
+import { SimNetwork } from "./simNetwork.js?v=5.66";
 // Import both SimDisplay implementations with unique names
-import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.65";
-import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.65";
-import { generateReport } from "./reportGenerator.js?v=5.65";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.65";
-import { minOf, maxOf } from "./simMath.js?v=5.65";
-import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.65";
-import { SimFlightController } from "./simFlightController.js?v=5.65";
-import { SimProbeController } from "./simProbeController.js?v=5.65";
-import { findDepartureWindows } from "./simTransfer.js?v=5.65";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.65";
+import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.66";
+import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.66";
+import { generateReport } from "./reportGenerator.js?v=5.66";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.66";
+import { minOf, maxOf } from "./simMath.js?v=5.66";
+import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.66";
+import { SimFlightController } from "./simFlightController.js?v=5.66";
+import { SimProbeController } from "./simProbeController.js?v=5.66";
+import { findDepartureWindows } from "./simTransfer.js?v=5.66";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.66";
 
 export class SimMain {
   // Clamp argument to [-1, 1] to prevent NaN from Math.asin domain errors
@@ -72,7 +72,7 @@ export class SimMain {
     if (typeof window !== "undefined") window.simMain = this;
 
     // --- Worker + triple-buffered window cache (-1/0/+1) ---
-    this.simWorker = new Worker(new URL("./simWorker.js?v=5.65", import.meta.url), { type: "module" });
+    this.simWorker = new Worker(new URL("./simWorker.js?v=5.66", import.meta.url), { type: "module" });
     this.simWorker.onmessage = (event) => this.handleWorkerMessage(event);
     this.simWorker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
     this.simWorker.postMessage({ type: "init" });
