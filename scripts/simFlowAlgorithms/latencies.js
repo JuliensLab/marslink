@@ -50,6 +50,9 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
   // Layout: for node u, posAdjStart[u] .. posAdjStart[u+1] are indices into
   //   posAdjTo (neighbor) and posAdjFlow (current flow on that edge).
   //   posAdjFlow is mutable so the augment loop can subtract from it.
+  //   posAdjLat is that edge's latency (NaN when the link has no record),
+  //   resolved here once per edge: the augment loop used to rebuild a
+  //   "u_v" string and probe the Map for every hop of every path.
   const posDegree = new Int32Array(V);
   let totalPositive = 0;
   for (const key in flows) {
@@ -65,6 +68,7 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
   for (let i = 0; i < V; i++) posAdjStart[i + 1] = posAdjStart[i] + posDegree[i];
   const posAdjTo = new Int32Array(totalPositive);
   const posAdjFlow = new Float64Array(totalPositive);
+  const posAdjLat = new Float64Array(totalPositive);
   // Reuse posDegree as the per-node write cursor
   posDegree.fill(0);
   for (const key in flows) {
@@ -76,6 +80,8 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
       const idx = posAdjStart[u] + posDegree[u]++;
       posAdjTo[idx] = v;
       posAdjFlow[idx] = f;
+      const lat = linkLatencyMap.get(key); // flows keys are "u_v", like the map's
+      posAdjLat[idx] = lat === undefined ? NaN : lat;
     }
   }
   // Per-node BFS state, allocated once and reset between iterations.
@@ -133,21 +139,22 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
     }
     if (minFlow <= EPS) break;
 
-    // Second pass: subtract from posAdjFlow, accumulate latency, build path.
+    // Second pass: subtract from posAdjFlow and accumulate latency (sink →
+    // source, the same order of additions as before). The hops themselves are
+    // NOT kept: only each path's flow and latency feed the statistics below.
+    // Keeping them cost one object per hop of every path — at 57,000
+    // satellites a path runs thousands of hops along the planetary rings and
+    // there are ~10⁴ paths, i.e. tens of millions of objects (gigabytes) that
+    // nothing read, enough to exhaust the worker's heap and crash the tab.
     let totalLatency = 0;
-    const pathEdges = [];
     cur = sink;
     while (cur !== source) {
       const idx = parentEdgeIdx[cur];
-      const u = parent[cur];
-      const v = cur;
       posAdjFlow[idx] -= minFlow;
-      const lat = linkLatencyMap.get(`${u}_${v}`);
-      if (lat !== undefined) totalLatency += lat;
-      pathEdges.push({ from: u, to: v });
-      cur = u;
+      const lat = posAdjLat[idx];
+      if (lat === lat) totalLatency += lat; // skip NaN (no link record)
+      cur = parent[cur];
     }
-    pathEdges.reverse();
 
     // --- Statistics ---
     totalFlowLatencyProduct += minFlow * totalLatency;
@@ -155,7 +162,7 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
     if (totalLatency < minLatency) minLatency = totalLatency;
     if (totalLatency > maxLatency) maxLatency = totalLatency;
 
-    paths.push({ path: pathEdges, flow: minFlow, latency: totalLatency });
+    paths.push({ flow: minFlow, latency: totalLatency });
   }
 
   // --- Aggregate flows into latency bins ---
@@ -193,5 +200,6 @@ export function calculateLatencies(networkData, binSize = 60 * 5) {
     averageLatency: averageLatency,
     medianLatency,
     maxLatency: maxLatency === -Infinity ? null : maxLatency,
+    pathCount: paths.length,
   };
 }
