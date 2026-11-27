@@ -5,17 +5,17 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.64";
-import { LukashianClock } from "./lukashianTime.js?v=5.64";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.64";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.64";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.64";
-import { minOf } from "./simMath.js?v=5.64";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.64";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.64";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.64";
-import { archiveStore } from "./simArchiveStore.js?v=5.64";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.64";
+} from "./slidersData.js?v=5.65";
+import { LukashianClock } from "./lukashianTime.js?v=5.65";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.65";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.65";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.65";
+import { minOf } from "./simMath.js?v=5.65";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.65";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.65";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.65";
+import { archiveStore } from "./simArchiveStore.js?v=5.65";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.65";
 
 export class SimUi {
   constructor(simMain) {
@@ -376,7 +376,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.64").then((m) =>
+        import("./simFTrade.js?v=5.65").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -2338,14 +2338,36 @@ export class SimUi {
             //    Blob-worker tick drives the update loop and the settle polls at
             //    full rate regardless of tab visibility. ──
             let liveClockWaiters = [];
+            //    The tick is ACKNOWLEDGED: the worker sends the next one 300 ms
+            //    after the page reports the previous one handled, never on a
+            //    free-running interval. On fleets of ~190,000 satellites and up
+            //    one update loop takes longer than 300 ms, so a free-running
+            //    clock queued ticks faster than the page could handle them; the
+            //    worker's link results then waited behind an ever-growing queue
+            //    and the scenario ended "no window result for the current build"
+            //    after the full settle limit (the R95 and R120 fleet points).
             this._sensLiveClock = (() => {
               try {
-                const w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 300)"], { type: "text/javascript" })));
+                const src = [
+                  "let pending = false, last = 0;",
+                  "function fire() { pending = true; last = Date.now(); postMessage(0); }",
+                  "onmessage = () => { pending = false; setTimeout(() => { if (!pending) fire(); }, 300); };",
+                  // Watchdog: a lost acknowledgement must not stop the clock.
+                  "setInterval(() => { if (pending && Date.now() - last > 5000) fire(); }, 1000);",
+                  "fire();",
+                ].join("\n");
+                const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+                // The acknowledgement goes out on a LATER task (message channel,
+                // not throttled in hidden tabs), so results already queued behind
+                // this tick are handled before the next tick is requested.
+                const ack = new MessageChannel();
+                ack.port1.onmessage = () => { try { w.postMessage(0); } catch {} };
                 w.onmessage = () => {
                   try { this.simMain.updateLoop(); } catch (e) { /* keep ticking */ }
                   const rs = liveClockWaiters;
                   liveClockWaiters = [];
                   for (const r of rs) r();
+                  ack.port2.postMessage(0);
                 };
                 return w;
               } catch (e) {
@@ -6250,7 +6272,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.64");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.65");
     let result = null;
     try {
       result = await solveBandDistribution({
