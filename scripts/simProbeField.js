@@ -20,7 +20,7 @@
 //
 // Pure geometry/graph logic; seeded RNG keeps a given (count, seed) reproducible.
 
-import { extractRootedBackbone, computeBackboneReach } from "./simShipLinks.js?v=5.65";
+import { extractRootedBackbone, computeBackboneReach, multipathRates } from "./simShipLinks.js?v=5.65";
 
 const DEG = Math.PI / 180;
 
@@ -188,6 +188,20 @@ export function measureProbes({ points, planets, satellites, possibleLinks, simL
     if (bbCapM !== undefined) entry.capMarsGbps = Math.min(accessCap, bbCapM);
     perProbe.push(entry);
     connected++;
+  }
+
+  // Multi-path rates: the same ship, alone on the network, with its traffic
+  // split over as many routes as the backbone offers (capped maximum flow to
+  // the planet's ring), still limited by its own access link. The single-path
+  // figures above give a ship ONE route; in a concentric network that route
+  // ends on one link onto the planetary ring, which caps every ship at that
+  // link's capacity however good its access link is.
+  const conn = perProbe.filter((p) => p.connected);
+  if (conn.length) {
+    const reqs = conn.map((p) => ({ rootId: p.rootId, limitGbps: p.capacityGbps }));
+    const toEarth = multipathRates(possibleLinks, reqs, (id) => id === "Earth" || id.startsWith("ring_earth"));
+    const toMars = multipathRates(possibleLinks, reqs, (id) => id === "Mars" || id.startsWith("ring_mars"));
+    conn.forEach((p, i) => { p.capEarthMultiGbps = toEarth[i]; p.capMarsMultiGbps = toMars[i]; });
   }
 
   return { perProbe, summary: { connected, unconnected: total - connected, total } };

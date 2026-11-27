@@ -200,6 +200,122 @@ export function computeBackboneReach(possibleLinks) {
   };
 }
 
+/**
+ * Multi-path rate from backbone nodes to a planet's ring: how much one client
+ * attached at a node could send when its traffic is split over as many routes
+ * as the backbone offers (a maximum flow), limited to the client's own access
+ * rate. The widest path of computeBackboneReach is the ONE-route version of
+ * the same question; in a concentric network every such route ends on a single
+ * link onto the planetary ring, which caps it at that link's capacity.
+ *
+ * Same idealization as the single-path figure: the client is alone on the
+ * network (no contention with the Earth↔Mars traffic or with other ships).
+ * The sink is the planet together with its planetary ring: that ring carries
+ * gigabits per link by construction, so it never limits one ship, and stopping
+ * there avoids walking thousands of ring hops.
+ *
+ * Capped maximum flow (Dinic) on the undirected backbone: each physical link
+ * is a pair of opposed arcs of equal capacity. Capacities are restored after
+ * each request, so requests are independent.
+ *
+ * @param {Array} possibleLinks  backbone links [{fromId,toId,gbpsCapacity}]
+ * @param {Array<{rootId:string, limitGbps:number}>} requests
+ * @param {(id:string)=>boolean} isSinkId  e.g. id === "Earth" || id.startsWith("ring_earth")
+ * @returns {Float64Array} Gbps per request (0 when the root is unknown)
+ */
+export function multipathRates(possibleLinks, requests, isSinkId) {
+  const out = new Float64Array(requests.length);
+  if (!Array.isArray(possibleLinks) || !possibleLinks.length || !requests.length) return out;
+  const idOf = new Map();
+  const ids = [];
+  const idx = (name) => {
+    let i = idOf.get(name);
+    if (i === undefined) { i = ids.length; idOf.set(name, i); ids.push(name); }
+    return i;
+  };
+  const E = possibleLinks.length;
+  const arcTo = new Int32Array(2 * E), arcNext = new Int32Array(2 * E), cap0 = new Float64Array(2 * E);
+  const ends = new Int32Array(2 * E);
+  for (let k = 0; k < E; k++) { ends[2 * k] = idx(possibleLinks[k].fromId); ends[2 * k + 1] = idx(possibleLinks[k].toId); }
+  const V = ids.length;
+  const head = new Int32Array(V).fill(-1);
+  for (let k = 0; k < E; k++) {
+    const c = possibleLinks[k].gbpsCapacity || 0, u = ends[2 * k], v = ends[2 * k + 1];
+    arcTo[2 * k] = v; cap0[2 * k] = c; arcNext[2 * k] = head[u]; head[u] = 2 * k;
+    arcTo[2 * k + 1] = u; cap0[2 * k + 1] = c; arcNext[2 * k + 1] = head[v]; head[v] = 2 * k + 1;
+  }
+  const cap = Float64Array.from(cap0);
+  const isSink = new Uint8Array(V);
+  for (let i = 0; i < V; i++) if (isSinkId(ids[i])) isSink[i] = 1;
+  const level = new Int32Array(V), stamp = new Int32Array(V), it = new Int32Array(V), queue = new Int32Array(V);
+  const nodeStack = new Int32Array(V + 1), arcStack = new Int32Array(V + 1);
+  const touched = [];
+  const EPS = 1e-12;
+  let epoch = 0;
+  for (let r = 0; r < requests.length; r++) {
+    const s = idOf.get(requests[r].rootId);
+    const limit = requests[r].limitGbps;
+    if (s === undefined || !(limit > 0)) continue;
+    if (isSink[s]) { out[r] = limit; continue; }
+    let flow = 0;
+    while (flow < limit - EPS) {
+      // Level graph from the root, stopping at the first level that holds a sink.
+      epoch++;
+      let qh = 0, qt = 0, sinkLevel = -1;
+      queue[qt++] = s; stamp[s] = epoch; level[s] = 0; it[s] = head[s];
+      while (qh < qt) {
+        const u = queue[qh++];
+        if (sinkLevel >= 0 && level[u] + 1 > sinkLevel) break;
+        for (let a = head[u]; a !== -1; a = arcNext[a]) {
+          if (cap[a] <= EPS) continue;
+          const v = arcTo[a];
+          if (stamp[v] === epoch) continue;
+          stamp[v] = epoch; level[v] = level[u] + 1; it[v] = head[v];
+          if (isSink[v]) { if (sinkLevel < 0) sinkLevel = level[v]; } else queue[qt++] = v; // sinks are not expanded
+        }
+      }
+      if (sinkLevel < 0) break;
+      // Blocking flow: repeated depth-first walks down the levels.
+      let pushed = false;
+      while (flow < limit - EPS) {
+        let top = 0, found = false;
+        nodeStack[0] = s;
+        while (top >= 0) {
+          const u = nodeStack[top];
+          if (isSink[u]) { found = true; break; }
+          let a = it[u];
+          for (; a !== -1; a = arcNext[a]) {
+            const v = arcTo[a];
+            if (cap[a] > EPS && stamp[v] === epoch && level[v] === level[u] + 1) break;
+          }
+          if (a !== -1) { it[u] = a; arcStack[top] = a; nodeStack[++top] = v0(a); }
+          else {
+            it[u] = -1; level[u] = -2;               // dead end for this phase
+            top--;
+            if (top >= 0) it[nodeStack[top]] = arcNext[arcStack[top]];
+          }
+        }
+        if (!found) break;
+        let f = limit - flow;
+        for (let i = 0; i < top; i++) if (cap[arcStack[i]] < f) f = cap[arcStack[i]];
+        for (let i = 0; i < top; i++) {
+          const a = arcStack[i];
+          touched.push(a);
+          cap[a] -= f; cap[a ^ 1] += f;
+        }
+        flow += f; pushed = true;
+      }
+      if (!pushed) break;
+    }
+    out[r] = Math.min(flow, limit);
+    for (let i = 0; i < touched.length; i++) { const a = touched[i]; cap[a] = cap0[a]; cap[a ^ 1] = cap0[a ^ 1]; }
+    touched.length = 0;
+  }
+  return out;
+
+  function v0(a) { return arcTo[a]; }
+}
+
 // ---------------------------------------------------------------------------
 // Per-ship access stats
 // ---------------------------------------------------------------------------

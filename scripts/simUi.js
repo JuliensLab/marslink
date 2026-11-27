@@ -4572,6 +4572,10 @@ export class SimUi {
         capNetMbps: arr("capacityGbps", 1000, 3),
         capEarthMbps: arr("capEarthGbps", 1000, 3),
         capMarsMbps: arr("capMarsGbps", 1000, 3),
+        // The same ships with their traffic split over several routes (capped
+        // max-flow to the planet's ring, limited by the access link).
+        capEarthMultiMbps: arr("capEarthMultiGbps", 1000, 3),
+        capMarsMultiMbps: arr("capMarsMultiGbps", 1000, 3),
         latNetSec: arr("accessLatencySec", 1, 1),
         latEarthSec: arr("latEarthSec", 1, 1),
         latMarsSec: arr("latMarsSec", 1, 1),
