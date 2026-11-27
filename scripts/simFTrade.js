@@ -23,8 +23,18 @@ export const DEFAULTS = {
   capsGbps: [1, 1000, 1e6],
   ringCount: 2,            // transfer rings (user-selectable, default 2)
   // Scaling-law constants, all quoted at f = ×128
-  concA: 1.89e-5,          // optimized concentric fit: T = concA·S^concP  [Gbps]
-  concP: 1.26,
+  // Concentric relay law, T = concA·S^concP [Gbps, S = relay satellites]:
+  // UNIFORM ring placement, measured on the optimal-route-count ridge at ring
+  // counts 10–95 under the scripted plan (routed capacity; largest point 46.9
+  // Gbps with 142,880 relay satellites). The optimized-placement fit (single
+  // date, ring counts 10–40) is kept as an upside, not as the sizing basis.
+  concA: 6.46e-6,
+  concP: 1.340,
+  concAOpt: 1.89e-5,
+  concPOpt: 1.26,
+  concPlacement: "uniform", // "uniform" | "optimized"
+  concMeasuredMaxGbps: 46.9, // largest measured point of the uniform law (at ×128)
+  routesPerRingCount: 15.83, // √3·π·r_M/(r_M − r_E): routes N = 15.83·R at the optimum, so N = √(15.83·S)
   kT: 1.07e-7,             // transfer: T = kT·S²/R  [Gbps]
   planetK: 5469,           // planetary rings, both planets: S = planetK·√T(Gbps)
   // Per-link max data rate. NOT physics — an electronics/architecture knob:
@@ -34,7 +44,11 @@ export const DEFAULTS = {
   // by 54-channel WDM, and ESA HydRON targets Tbps ISLs. Raising it = more
   // WDM channels behind the same monostatic telescope, priced per channel in
   // terminalForFactor below.
-  lineRateGbps: 100,
+  lineRateGbps: 100,       // one channel
+  maxChannels: 100,        // channels one terminal may carry; beyond, parallel layers
+  channelKg: 2,            // electronics mass per extra channel module
+  planetLoadFactor: 0.5,   // mean load along a planetary ring / load next to the planet
+  pooledLearning: true,    // Wright's law per product on its own count (see programCostB)
   concFloorRelay: 1000,    // flag concentric cells whose relay count drops below this
   // Program-cost model (paper Table 3)
   busFirstM: 5,            // $M, first satellite bus
@@ -92,7 +106,10 @@ export const DEFAULTS = {
 // Cost-optimal terminal for factor f: engage the bounded cheap levers first
 // (photon efficiency + losses), then split the remainder between aperture
 // (gain D⁴, cost ∝ D^betaD) and laser power (gain P, cost ∝ P^betaP + bus kW)
-// by 1-D search. Returns hardware first cost, bus-power adder, mass, D, P.
+// by 1-D search. Returns the first-unit cost of a ONE-channel terminal, its
+// bus-power adder, mass, D and P, plus the first-unit cost and mass of one
+// extra 100 Gbps channel module (laser + modem + converter behind the same
+// telescope — electronics, not optics: the TBIRD / NICT / HydRON path).
 export function terminalForFactor(f, a = DEFAULTS) {
   const firstM = a.termVolM * Math.pow(a.starlinkN0, -Math.log2(a.wright));
   const s = a.shares;
@@ -108,53 +125,89 @@ export function terminalForFactor(f, a = DEFAULTS) {
     const pm = fRem / Math.pow(dm, 4);              // P/P0 makes up the rest
     const optW = a.laserW * pm;
     const busKw = (optW / a.wallPlug - a.laserW / a.wallPlug) / 1000;
-    // Extra WDM channels raise the line rate past 100 Gbps: per channel, one
-    // more transceiver chain (laser + modem + converter) behind the SAME
-    // telescope — electronics, not optics (TBIRD/NICT/HydRON path).
-    const wdmExtra = Math.max(0, Math.ceil(a.lineRateGbps / 100) - 1);
     const hwM =
       firstM * (
         s.telescope * Math.pow(dm, a.betaD) +
         (s.laser + s.converter) * Math.pow(pm, a.betaP) +
         (s.modem + s.receiver) * (pcEngaged ? 2 : 1) +
-        s.structure +
-        wdmExtra * (s.laser + s.modem + s.converter));
+        s.structure);
     const busM = busKw * a.busPerKwM;
     if (!best || hwM + busM < best.hwM + best.busM) {
       best = { hwM, busM, dm, pm, optW,
         elecW: optW / a.wallPlug,
         apertureMm: a.apertureMm * dm,
-        massKg: a.massKg * (0.4 * Math.pow(dm, 2.5) + 0.2 * Math.pow(pm, 0.8) + 0.4)
-          + 2 * wdmExtra }; // ~2 kg of electronics per extra WDM channel
+        massKg: a.massKg * (0.4 * Math.pow(dm, 2.5) + 0.2 * Math.pow(pm, 0.8) + 0.4) };
     }
   }
-  return { firstBaseM: firstM, pcEngaged, ...best };
+  return { firstBaseM: firstM, pcEngaged, ...best,
+    channelFirstM: firstM * (s.laser + s.modem + s.converter), // one more transceiver chain
+    channelKg: a.channelKg };
+}
+
+// One link carries at most `maxChannels` channels of `lineRateGbps`. A section
+// whose links must carry more is built as parallel LAYERS (rings side by side),
+// each carrying an equal share at the limit. Returns the channel count a link
+// needs and the number of layers, both continuous and ≥ 1.
+export function linkPlan(peakGbps, a = DEFAULTS) {
+  const cap = a.lineRateGbps * Math.max(1, a.maxChannels);
+  const layers = Math.max(1, peakGbps / cap);
+  const channels = Math.max(1, Math.min(peakGbps, cap) / a.lineRateGbps);
+  return { cap, layers, channels };
 }
 
 // Network sections per family from the ×128-anchored laws (rescaled linearly
 // in f), each with its own terminal count and solar/radiator extras. The
-// family total is the SUM of its sections' scaling laws.
+// family total is the SUM of its sections. Each section also reports the peak
+// rate one of its trunk links must carry, the channels that takes and the
+// number of parallel layers the link limit imposes:
+//   planetary rings   peak T/2 next to the planet (each side), falling along
+//                     the ring as traffic leaves on routes — channel modules
+//                     are counted at the mean load (planetLoadFactor);
+//   transfer rings    T/(2R) on each of a ring's two paths, end to end;
+//   concentric relay  T/N per radial route, with N = √(√3·π·r_M/D · S) routes
+//                     at the optimal route count (N ≈ 15.8·R, S = N·R).
+// Layered sections are sized layer by layer: L layers each carrying T/L.
 export function sectionsFor(family, tGbps, f, a = DEFAULTS) {
   const scale = f / 128;
-  const planet = { name: "planetary rings",
-    S: a.planetK * Math.sqrt(tGbps) / Math.sqrt(scale),
-    k: a.termsPlanet, extrasM: a.extrasPlanetM };
+  const layered = (peak, sizeOne) => {
+    const p = linkPlan(peak, a);
+    return { ...p, S: p.layers * sizeOne(tGbps / p.layers) };
+  };
+  const pl = layered(tGbps / 2, (t) => a.planetK * Math.sqrt(t) / Math.sqrt(scale));
+  const planet = { name: "planetary rings", S: pl.S, k: a.termsPlanet, kTrunk: 2, extrasM: a.extrasPlanetM,
+    peakGbps: tGbps / 2, layers: pl.layers, channels: Math.max(1, a.planetLoadFactor * pl.channels) };
   if (family === "concentric") {
+    const law = concLaw(a);
+    const sizeOne = (t) => Math.pow(t / (law.A * scale), 1 / law.p);
+    // Route rate at the single-layer size; layering (never reached in the
+    // paper's range) would split the routes' load the same way.
+    const s1 = sizeOne(tGbps);
+    const routeGbps = tGbps / Math.sqrt(a.routesPerRingCount * s1);
+    const rl = layered(routeGbps, sizeOne);
     return [
-      { name: "concentric relay", S: Math.pow(tGbps / (a.concA * scale), 1 / a.concP),
-        k: a.termsConc, extrasM: a.extrasConcM },
+      { name: "concentric relay", S: rl.S,
+        k: a.termsConc, kTrunk: 2, extrasM: a.extrasConcM,
+        peakGbps: routeGbps, layers: rl.layers, channels: rl.channels },
       planet,
     ];
   }
+  const tr = layered(tGbps / (2 * a.ringCount), (t) => Math.sqrt((t * a.ringCount) / (a.kT * scale)));
   const out = [
-    { name: "transfer rings", S: Math.sqrt((tGbps * a.ringCount) / (a.kT * scale)),
-      k: a.termsTransfer, extrasM: a.extrasTransferM },
+    { name: "transfer rings", S: tr.S, k: a.termsTransfer, kTrunk: 2, extrasM: a.extrasTransferM,
+      peakGbps: tGbps / (2 * a.ringCount), layers: tr.layers, channels: tr.channels },
     planet,
   ];
   if (a.junctionSats > 0) {
-    out.push({ name: "junction rings", S: a.junctionSats, k: a.termsJunction, extrasM: a.extrasJunctionM });
+    out.push({ name: "junction rings", S: a.junctionSats, k: a.termsJunction, kTrunk: 0, extrasM: a.extrasJunctionM,
+      peakGbps: 0, layers: 1, channels: 1 });
   }
   return out;
+}
+
+// The concentric relay law in use: measured uniform placement (default) or the
+// optimized-placement fit (an upside: single date, four ring counts).
+export function concLaw(a = DEFAULTS) {
+  return a.concPlacement === "optimized" ? { A: a.concAOpt, p: a.concPOpt } : { A: a.concA, p: a.concP };
 }
 
 export function fleetFor(family, tGbps, f, a = DEFAULTS) {
@@ -195,51 +248,74 @@ export function deployFor(sectionName, satKg, a = DEFAULTS) {
   return { dv, n, tankers, propTotal, launchesPerSat: (1 + tankers) / n };
 }
 
-// Program cost with Wright's law: hardware per section (each section's
-// first-unit satellite = bus + its extras + its terminal count × first
-// terminal), launch pooled over mass-derived flight count.
+// Program cost with Wright's law, applied to each PRODUCT on its own count:
+//   one satellite bus for the whole fleet           → learned on the satellites;
+//   one laser terminal design for the whole fleet   → learned on the terminals;
+//   one channel module (extra 100 Gbps transceiver) → learned on the modules;
+//   solar + radiator kit per section (sizes differ) → learned on that section;
+//   launches, pooled over mass-derived flights      → learned on the flights.
+// (pooledLearning: false reproduces the earlier per-section, per-satellite
+// accounting, in which a satellite with its k terminals was the learning unit:
+// it overstated terminals by k^(1−w) and split the bus curve by section.)
 export function programCostB(family, tGbps, f, term, a = DEFAULTS) {
   const w = 1 + Math.log2(a.wright); // ≈ 0.7655
+  const run = (firstM, n) => (n > 0 ? (firstM * Math.pow(n, w)) / w / 1000 : 0); // $B for n units
   const secs = sectionsFor(family, tGbps, f, a);
   const S = secs.reduce((s, x) => s + x.S, 0);
-  let hwB, launchB;
   if (a.legacyTerminals) {
     // Paper Table 4 model: one lump first-unit per family, flat $0.2M terminals
     // (concentric = 5M bus + 5×0.2M terminals + 1.0M solar/radiator, per the
     // corrected 5-terminal budget; transfer = 5 + 3×0.2 + 1.65).
     const firstSatM = family === "concentric" ? 7.0 : 7.25;
-    hwB = (firstSatM * Math.pow(S, w)) / w / 1000;
-    launchB = a.includeLaunch
+    const hwB = (firstSatM * Math.pow(S, w)) / w / 1000;
+    const launchB = a.includeLaunch
       ? (a.launchFirstM * Math.pow(S / a.satsPerFlight, w)) / w / 1000 : 0;
-  } else {
-    const termFirstM = term.hwM + term.busM;
-    hwB = secs.reduce((sum, x) =>
-      sum + ((a.busFirstM + x.extrasM + x.k * termFirstM) * Math.pow(x.S, w)) / w, 0) / 1000;
-    const launches = secs.reduce((sum, x) => {
-      const satKg = a.satMassKg + x.k * Math.max(0, term.massKg - a.massKg);
-      return sum + x.S * deployFor(x.name, satKg, a).launchesPerSat;
-    }, 0);
-    launchB = a.includeLaunch
-      ? (a.launchFirstM * Math.pow(launches, w)) / w / 1000 : 0;
+    return { S, totalB: hwB + launchB, hwB, launchB, sections: secs };
   }
-  return { S, totalB: hwB + launchB, hwB, launchB };
+  const termFirstM = term.hwM + term.busM;
+  const modules = (x) => x.kTrunk * Math.max(0, x.channels - 1); // extra channel modules per satellite
+  let busB, terminalsB, channelsB;
+  const extrasB = secs.reduce((sum, x) => sum + run(x.extrasM, x.S), 0);
+  const nTerminals = secs.reduce((sum, x) => sum + x.k * x.S, 0);
+  const nModules = secs.reduce((sum, x) => sum + modules(x) * x.S, 0);
+  if (a.pooledLearning) {
+    busB = run(a.busFirstM, S);
+    terminalsB = run(termFirstM, nTerminals);
+    channelsB = run(term.channelFirstM, nModules);
+  } else {
+    busB = secs.reduce((sum, x) => sum + run(a.busFirstM, x.S), 0);
+    terminalsB = secs.reduce((sum, x) => sum + run(x.k * termFirstM, x.S), 0);
+    channelsB = secs.reduce((sum, x) => sum + run(modules(x) * term.channelFirstM, x.S), 0);
+  }
+  const launches = secs.reduce((sum, x) => {
+    const satKg = a.satMassKg + x.k * Math.max(0, term.massKg - a.massKg) + modules(x) * term.channelKg;
+    return sum + x.S * deployFor(x.name, satKg, a).launchesPerSat;
+  }, 0);
+  const launchB = a.includeLaunch ? run(a.launchFirstM, launches) : 0;
+  const hwB = busB + extrasB + terminalsB + channelsB;
+  return { S, totalB: hwB + launchB, hwB, launchB, sections: secs, nTerminals, nModules, launches,
+    parts: { busB, extrasB, terminalsB, channelsB, launchB } };
 }
 
-/* ───────────────────────── flags ───────────────────────── */
+/* ───────────────────────── notes ───────────────────────── */
 
+// What a reader should know about a cell: where a law is used beyond the range
+// it was measured on, where the link limit forces parallel layers, and where a
+// fleet is too small for the layout to make sense. These are statements about
+// the result, not assumption violations: the cost already includes the layers
+// and the channel modules.
 function cellFlags(family, tGbps, f, fleet, a) {
   const flags = [];
-  if (family === "transfer") {
-    const perPath = tGbps / (2 * a.ringCount);
-    if (perPath > a.lineRateGbps) {
-      flags.push(`line rate: ${fmt(perPath)} Gbps per path > ${fmt(a.lineRateGbps)} Gbps cap`);
+  const scale = f / 128;
+  for (const x of fleet.sections) {
+    if (x.layers > 1.0001) flags.push(`${x.name}: ${x.layers < 10 ? x.layers.toFixed(1) : Math.round(x.layers)} parallel layers (links at the ${fmt(a.lineRateGbps * a.maxChannels)} Gbps limit)`);
+    else if (x.channels > 1.0001) flags.push(`${x.name}: ${x.channels < 10 ? x.channels.toFixed(1) : Math.round(x.channels)} channels per trunk link`);
+  }
+  if (family === "concentric") {
+    if (fleet.relay < a.concFloorRelay) flags.push("below concentric structural floor");
+    if (a.concPlacement !== "optimized" && tGbps / scale > a.concMeasuredMaxGbps) {
+      flags.push(`concentric law extrapolated ${Math.round(tGbps / scale / a.concMeasuredMaxGbps)}× beyond its largest measured point`);
     }
-  }
-  if (family === "concentric" && fleet.relay < a.concFloorRelay) {
-    flags.push("below concentric structural floor");
-  }
-  if (tGbps > 2 * a.lineRateGbps) {
-    flags.push(`planetary rings need layering or a higher line rate (aggregate > 2 × ${fmt(a.lineRateGbps)} Gbps per ring)`);
   }
   return flags;
 }
@@ -312,11 +388,12 @@ function deployTable(a, term) {
 }
 
 const FIELDS = [
-  ["lineRateGbps", "Per-link max rate (Gbps)", 1,
-   "Not physics — an electronics knob. Demonstrated beyond 100 Gbps: TBIRD 200 Gbps from a CubeSat, " +
-   "NICT 2 Tbps with small flight-class terminals (2025), DLR 13.16 Tbps over 10.45 km by 54-channel WDM; " +
-   "ESA HydRON targets Tbps ISLs. Extra 100 Gbps channels are priced into the terminal (one transceiver " +
-   "chain each, telescope shared)."],
+  ["maxChannels", "Channels per terminal, max", 1,
+   "One channel carries 100 Gbps. Not physics — an electronics knob. Demonstrated beyond one channel: " +
+   "TBIRD 200 Gbps from a CubeSat, NICT 2 Tbps with small flight-class terminals (2025), DLR 13.16 Tbps over " +
+   "10.45 km by 54-channel WDM; ESA HydRON targets Tbps ISLs. Each extra channel is priced as one more " +
+   "transceiver chain behind the same telescope. A link that would need more channels than this is built " +
+   "as parallel rings instead."],
   ["launchFirstM", "First flight ($M)", 1,
    "Matches the economics panel's launch-cost slider default ($20M first Starship-class flight)."],
   ["satMassKg", "Satellite mass class (kg)", 100],
@@ -354,11 +431,12 @@ export function renderFTradePanel(body) {
     <div class="report ftrade">
       <p class="muted">Analytic technology-factor trade — <strong>scaling laws only, no simulation</strong>.
       Each family's fleet is the sum of its network sections' scaling laws, anchored at f = ×128
-      (concentric relay: optimized fit, 5 terminals/sat · transfer rings: S²/R, 3 · planetary rings: 3 ·
-      junction rings: 2), and capacities rescale linearly in f. Program cost = per-section hardware +
-      mass-aware launch under Wright's law. The first-terminal cost is rebuilt per f from components
+      (concentric relay: measured uniform-placement fit, 5 terminals/sat · transfer rings: S²/R, 3 · planetary rings: 3 ·
+      junction rings: 2), and capacities rescale linearly in f. Program cost = hardware + mass-aware launch
+      under Wright's law, each product learned on its own count (bus on satellites, terminals on terminals). The first-terminal cost is rebuilt per f from components
       (telescope · laser · modulation · receiver · converter), un-learning the Starlink-class volume
-      price back to a first unit. ⚑ marks cells that violate a stated assumption (hover for which).</p>
+      price back to a first unit. ⚑ marks cells with a note: parallel rings forced by the link limit, or a
+      law used beyond its measured range (hover for which).</p>
       <div class="ftrade-form">
         ${inputs}
         <label class="ftrade-field ftrade-check">
