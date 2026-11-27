@@ -86,7 +86,17 @@
 // simulation clock is pinned to PLAN_EPOCH_ISO before every unit — it used to
 // be whatever date the page happened to start on. (6) Optional per-item
 // settleMaxSec for the largest fleets.
-export const PLAN_VERSION = 10;
+// v11: ADDS the two flow-solved concentric measurements at the matched 10 Gbps
+// point (ridge R50 ≈ 9.8 Gbps): table1-conc-10g (same date as the transfer
+// rows of the 10 Gbps scenario table) and b3-grid-conc-10g (16 geometries).
+// The scenario table's latency columns were relay-network latency (planetary
+// ring to planetary ring); they become Earth↔Mars latency from the flow
+// solve, which the concentric row did not have — the R50 probe item measures
+// ship service with flow off. The grid gives the concentric range over the
+// synodic geometry (its latency follows the light-time floor, so a single
+// date near opposition would flatter it next to the geometry-flat transfer
+// rows).
+export const PLAN_VERSION = 11;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -311,6 +321,38 @@ export const PAPER_PLAN = [
     heavy: true,
     settleMaxSec: 1800,
     estMin: 20,
+  },
+  {
+    id: "table1-conc-10g",
+    title: "10 Gbps scenario table — concentric R50, same date (flow ON)",
+    feeds: "10 Gbps scenario table, concentric row: Earth↔Mars best/median latency and delivered flow on the same date as the transfer rows (table1-transfer-10g)",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: 50, end: 50, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 120 },
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 4,
+  },
+  {
+    id: "b3-grid-conc-10g",
+    title: "Concentric R50 geometry grid ×16 @ ≈10 Gbps (flow ON)",
+    feeds: "10 Gbps scenario table, concentric row: range of Earth↔Mars latency and delivered flow over 16 Earth/Mars geometries — the matched-capacity partner of b3-grid-tran-10g",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: 50, end: 50, step: 1 }],
+      rate: null,
+      placement: "geometry-16",
+      flow: { budgetSec: 120 },
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 30,
   },
   {
     id: "b2-junction-recal",
