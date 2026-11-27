@@ -2319,9 +2319,16 @@ export class SimUi {
               // at the slider's 20 s). The budget now bounds the WHOLE solve — main
               // loop and path decomposition — so leaving the 5 s display default in
               // place could turn large flow rows into "timed out" gaps.
+              // The slider stops at 20 s; a sweep or plan item may ask for more (a
+              // 57,000-satellite concentric build at conjunction does not solve in
+              // 20 s), so the slider's limit is lifted for the run like any other
+              // swept value. Capped at 300 s per solve phase.
               const curBudget = parseFloat(this.sliders.simulation?.calctimeSec?.value);
-              const wantBudget = Number.isFinite(flowMs) ? Math.min(20, Math.max(5, flowMs / 1000)) : 20;
-              if (!(curBudget >= wantBudget)) w["simulation.calctimeSec"] = wantBudget;
+              const wantBudget = Number.isFinite(flowMs) ? Math.min(300, Math.max(5, flowMs / 1000)) : 20;
+              if (!(curBudget >= wantBudget)) {
+                this._liftSliderMax("simulation.calctimeSec", wantBudget);
+                w["simulation.calctimeSec"] = wantBudget;
+              }
               // Concentric contoured rings: push-relabel is the section default, but the
               // config may carry the EXPERIMENTAL concentric-topology-aware solver (which
               // under-reports flow on this family — see topologyAware.js) or edmonds-karp
@@ -2509,6 +2516,12 @@ export class SimUi {
                 if (built > 0 && built !== s.ringCount) drift.push(`relay rings: built ${built} ≠ intended ${s.ringCount}`);
               }
               const failReasons = [];
+              // A flow solve that ran out of its time budget returns no links and a
+              // flow of zero. That is "not solved", never "0 Gbps delivered": the
+              // row must fail, not archive a zero (a conjunction cell of the
+              // 50-ring concentric grid did exactly that).
+              const flowTimedOut = needFlow && settled && !!sm.lastNetworkData?.error;
+              if (flowTimedOut) failReasons.push(`flow solve ${sm.lastNetworkData.error} (budget ${this.sliders.simulation?.calctimeSec?.value} s)`);
               if (!settled) failReasons.push(`did not settle within ${Math.round(LIVE_SETTLE_MS / 1000)}s`);
               if (!fresh) failReasons.push("no window result for the current build (stalled update loop / hidden tab?)");
               if (drift.length) failReasons.push(`design drift — ${drift.join("; ")}`);
@@ -2538,8 +2551,8 @@ export class SimUi {
                 capacityInfo: sm.capacityInfo ? JSON.parse(JSON.stringify(sm.capacityInfo)) : null,
                 routeSummary: sm.routeSummary ? JSON.parse(JSON.stringify(sm.routeSummary)) : null,
                 latencyData: flowFresh ? sm.lastLatencyData : null,
-                maxFlowGbps: flowFresh ? sm.maxFlowGbps : null,
-                flowError: needFlow && !settled ? "live flow did not settle" : null,
+                maxFlowGbps: flowFresh && !flowTimedOut ? sm.maxFlowGbps : null,
+                flowError: needFlow && !settled ? "live flow did not settle" : flowTimedOut ? `flow solve ${sm.lastNetworkData.error}` : null,
                 // Step-3 validation verdict (null = proven clean) — the shared
                 // record path flags the archive row and keeps it off the charts.
                 measureFailed,
