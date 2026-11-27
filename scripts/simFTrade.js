@@ -14,7 +14,7 @@
 // Starship does the first burn and returns, satellites do the second burn
 // electrically, tankers refill the mission propellant in LEO.
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.66";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.67";
 
 export const DEFAULTS = {
   // Decade ladder; ×1 = Starlink-class hardware as-is. Measurements behind the
@@ -24,19 +24,25 @@ export const DEFAULTS = {
   ringCount: 2,            // transfer rings (user-selectable, default 2)
   // Scaling-law constants, all quoted at f = ×128
   // Concentric relay law, T = concA·S^concP [Gbps, S = relay satellites]:
-  // UNIFORM ring placement, measured on the optimal-route-count ridge at ring
-  // counts 10–95 under the scripted plan (routed capacity; largest point 46.9
-  // Gbps with 142,880 relay satellites). The optimized-placement fit (single
-  // date, ring counts 10–40) is kept as an upside, not as the sizing basis.
-  concA: 6.46e-6,
-  concP: 1.340,
+  // UNIFORM ring placement, DELIVERED capacity (the maximum flow from Earth to
+  // Mars), measured on the optimal-route-count ridge at 20 to 70 rings under
+  // the scripted plan (plan v12; R² = 0.9998; largest point 28.7 Gbps with
+  // 77,560 relay satellites). Delivered capacity is within 2% of what the
+  // relay rings carry alone wherever both are measured, and the law matches
+  // the relay-alone capacity within 3% at 95 and 120 rings (136 Gbps), where
+  // the flow solve did not finish. Explicit one-path routes carry 4 to 18%
+  // less (their own fit, ring counts 10–95: 6.46e-6·S^1.340). The
+  // optimized-placement fit (single date, ring counts 10–40, route capacity)
+  // is kept as an upside, not as the sizing basis.
+  concA: 3.26e-6,
+  concP: 1.42,
   concAOpt: 1.89e-5,
   concPOpt: 1.26,
   concPlacement: "uniform", // "uniform" | "optimized"
-  concMeasuredMaxGbps: 46.9, // largest measured point of the uniform law (at ×128)
+  concMeasuredMaxGbps: 28.7, // largest measured point of the delivered-capacity law (at ×128)
   routesPerRingCount: 15.83, // √3·π·r_M/(r_M − r_E): routes N = 15.83·R at the optimum, so N = √(15.83·S)
   kT: 1.07e-7,             // transfer: T = kT·S²/R  [Gbps]
-  planetK: 5469,           // planetary rings, both planets: S = planetK·√T(Gbps)
+  planetK: 5260,           // planetary rings, both planets: S = planetK·√T(Gbps), T delivered (plan v12)
   // Per-link max data rate. NOT physics — an electronics/architecture knob:
   // Starlink's demonstrated 100 Gbps is the ×1 anchor; TBIRD flew 200 Gbps
   // from a CubeSat (Schieler 2023), NICT demonstrated 2 Tbps with small
@@ -87,7 +93,7 @@ export const DEFAULTS = {
   apertureMm: 75,          // ×1 baseline aperture (monostatic, tx+rx shared)
   laserW: 2,               // ×1 baseline optical transmit power (assumption)
   // Telescope cost ∝ (D/D0)^betaD (f contribution: D⁴). Evidence: space OTA
-  // ≈ D^1.8–2.0 (Stahl et al. 2010, doi:10.1117/1.3430603; van Belle, Meinel &
+  // ≈ D^1.8–2.0 (Stahl 2010, doi:10.1117/1.3430603; van Belle, Meinel &
   // Meinel 2004, doi:10.1117/12.552181), ground observatories D^2.5–2.8
   // (Meinel 1979, Opt. Eng. 18, 645). Terminal-level default 2.25 = the space
   // band's center plus the pointing burden (beamwidth ∝ λ/D tightens with D).
@@ -410,7 +416,7 @@ const FIELDS = [
   ["apertureMm", "Baseline aperture (mm)", 1],
   ["laserW", "Baseline laser (W optical)", 0.5],
   ["betaD", "Telescope cost exponent βD", 0.05,
-   "Space telescope assemblies ≈ D^1.8–2.0 (Stahl et al. 2010; van Belle, Meinel & Meinel 2004); " +
+   "Space telescope assemblies ≈ D^1.8–2.0 (Stahl 2010; van Belle, Meinel & Meinel 2004); " +
    "ground observatories D^2.5–2.8 (Meinel 1979). Default 2.25 adds the pointing burden — " +
    "beamwidth ∝ λ/D, so aiming tightens as the aperture grows."],
   ["betaP", "Laser cost exponent βP", 0.1],
@@ -431,7 +437,7 @@ export function renderFTradePanel(body) {
     <div class="report ftrade">
       <p class="muted">Analytic technology-factor trade — <strong>scaling laws only, no simulation</strong>.
       Each family's fleet is the sum of its network sections' scaling laws, anchored at f = ×128
-      (concentric relay: measured uniform-placement fit, 5 terminals/sat · transfer rings: S²/R, 3 · planetary rings: 3 ·
+      (concentric relay: measured fit of delivered capacity, uniform placement, 5 terminals/sat · transfer rings: S²/R, 3 · planetary rings: 3 ·
       junction rings: 2), and capacities rescale linearly in f. Program cost = hardware + mass-aware launch
       under Wright's law, each product learned on its own count (bus on satellites, terminals on terminals). The first-terminal cost is rebuilt per f from components
       (telescope · laser · modulation · receiver · converter), un-learning the Starlink-class volume
@@ -492,7 +498,7 @@ function refresh(body) {
      100 Gbps; volume price un-learned over ${fmt(a.starlinkN0)} units →
      first unit $${(a.termVolM * Math.pow(a.starlinkN0, -Math.log2(a.wright))).toFixed(2)}M).
      DSOC flight transceiver (22 cm, 4 W, photon-counting; program $206M) bounds the flagship end.
-     Telescope cost exponent βD: space assemblies ≈ D^1.8–2.0 (Stahl et al. 2010; van Belle,
+     Telescope cost exponent βD: space assemblies ≈ D^1.8–2.0 (Stahl 2010; van Belle,
      Meinel &amp; Meinel 2004), ground D^2.5–2.8 (Meinel 1979); the default adds the λ/D pointing
      burden. Terminal budget per satellite — concentric relay 5: two radial (relay chain), two
      azimuthal (in-ring links: aggregate parallel routes for an in-transit spacecraft; later the
