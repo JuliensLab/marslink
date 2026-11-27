@@ -2610,13 +2610,19 @@ export class SimUi {
                   if (this.sliders.simulation?.["planet-placement"]?.querySelector?.("input[type=radio]:checked")?.value === "Geometry") return null;
                   try {
                     const simDate = sm.simTime.getDate();
-                    return sm.simFlight.measureFleet({
-                      earthEle: sm.simSatellites.getEarth(), marsEle: sm.simSatellites.getMars(),
-                      planets: sm.simSolarSystem.updatePlanetsPositions(simDate),
-                      satellites: sm.simSatellites.updateSatellitesPositions(simDate),
-                      possibleLinks: sm.lastPossibleLinks, simLinkBudget: sm.simLinkBudget, simDate,
-                      ships: cfg.ships || 300, terminals: cfg.terminals || [1, 3], sigmaDays: cfg.sigmaDays ?? 10, seed: cfg.seed || 1,
-                    });
+                    const planets = sm.simSolarSystem.updatePlanetsPositions(simDate);
+                    const satellites = sm.simSatellites.updateSatellitesPositions(simDate);
+                    // One measurement per fleet size asked for (ships in flight to Mars).
+                    const sizes = Array.isArray(cfg.ships) ? cfg.ships : [cfg.ships || 200];
+                    const bySize = {};
+                    for (const n of sizes) {
+                      bySize[n] = sm.simFlight.measureFleet({
+                        earthEle: sm.simSatellites.getEarth(), marsEle: sm.simSatellites.getMars(), planets, satellites,
+                        possibleLinks: sm.lastPossibleLinks, simLinkBudget: sm.simLinkBudget, simDate,
+                        ships: n, terminals: cfg.terminals || [1, 3], sigmaDays: cfg.sigmaDays ?? 10, seed: cfg.seed || 1,
+                      });
+                    }
+                    return { bySize };
                   } catch (e) { console.warn("[Sensitivity] fleet measurement failed:", e?.message); return null; }
                 })(),
                 resultTreesData: sm.resultTrees || [],
