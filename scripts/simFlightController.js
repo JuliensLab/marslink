@@ -8,8 +8,8 @@
 // when its config changes; per-frame work is just propagating in-transit ships.
 
 import { simulateFleet } from "./simFleet.js?v=5.65";
-import { shipPositionAt } from "./simTransfer.js?v=5.65";
-import { extractRootedBackbone, buildShipNodes, computeShipAccessStats } from "./simShipLinks.js?v=5.65";
+import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.65";
+import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.65";
 
 // Default manufacturing ramp (interplanetary Starships built per year). The UI
 // (editable chart) will overwrite this; it just makes the overlay show something
@@ -129,5 +129,62 @@ export class SimFlightController {
       .filter(Boolean);
 
     return { links, perShip: res.perShip, summary: res.summary };
+  }
+  /**
+   * One self-contained fleet measurement for the archive. A fleet of `ships`
+   * spacecraft, all launched on the Earth→Mars window that is in flight at
+   * `simDate` (real transfer orbits, departures spread by `sigmaDays`), is
+   * attached to the given backbone once per entry of `terminals` (laser
+   * terminals per ship: 1 = every ship needs its own link to the relay
+   * network; 3 = one link toward the network and two to other ships). Does not
+   * touch this controller's own fleet or settings.
+   *
+   * Per connected ship: hops to the relay network, the rate of its access
+   * chain, and its rate to each planet both on one route (widest path) and with
+   * the traffic split over several routes (capped maximum flow), the latter
+   * limited by the access chain. Each ship is measured as if alone on the
+   * network (ships served first, no sharing of a chain between ships).
+   */
+  measureFleet({ earthEle, marsEle, planets, satellites, possibleLinks, simLinkBudget, simDate, ships = 300, terminals = [1, 3], sigmaDays = 10, seed = 1 }) {
+    if (!earthEle || !marsEle || !possibleLinks || !possibleLinks.length) return null;
+    const DAY = 86400000;
+    // The window in flight at simDate: the last Earth→Mars departure before it.
+    const wins = findDepartureWindows(earthEle, marsEle, new Date(simDate.getTime() - 500 * DAY), simDate);
+    if (!wins.length) return null;
+    const win = wins[wins.length - 1];
+    const year = win.getUTCFullYear();
+    const fleet = simulateFleet({
+      earth: earthEle, mars: marsEle,
+      manufacturingByYear: { [year]: ships },   // built on 1 January of the window's year, all launch at that window
+      returnFraction: 0, flightCap: 1000,
+      simStart: new Date(Date.UTC(year, 0, 1)), simEnd: new Date(simDate.getTime() + 800 * DAY),
+      sigmaDays, seed,
+    });
+    const inTransit = fleet.shipsInTransitAt(simDate);
+    const out = { date: simDate.toISOString(), window: win.toISOString().slice(0, 10), shipsBuilt: ships, shipsInTransit: inTransit.length,
+      sigmaDays, seed, maxRangeAU: Number.isFinite(simLinkBudget.maxDistanceAU) ? simLinkBudget.maxDistanceAU : null, byTerminals: {} };
+    if (!inTransit.length) return out;
+    const rooted = extractRootedBackbone({ planets, satellites, possibleLinks, simLinkBudget, planetPortBudget: 1e6 });
+    const r3 = (v, scale) => (Number.isFinite(v) ? Math.round(v * scale * 1000) / 1000 : null);
+    for (const t of terminals) {
+      const shipNodes = buildShipNodes(inTransit, simDate, t);
+      const res = computeShipAccessStats({ rooted, shipNodes, simLinkBudget, maxRangeAU: simLinkBudget.maxDistanceAU, possibleLinks });
+      const conn = res.perShip.filter((p) => p.connected);
+      const reqs = conn.map((p) => ({ rootId: p.rootId, limitGbps: p.capacityGbps }));
+      const toEarth = multipathRates(possibleLinks, reqs, (id) => id === "Earth" || id.startsWith("ring_earth"));
+      const toMars = multipathRates(possibleLinks, reqs, (id) => id === "Mars" || id.startsWith("ring_mars"));
+      out.byTerminals[t] = {
+        total: res.summary.total, connected: res.summary.connected,
+        hops: conn.map((p) => p.hops),
+        capNetMbps: conn.map((p) => r3(p.capacityGbps, 1000)),
+        capEarthMbps: conn.map((p) => r3(p.capEarthGbps, 1000)),
+        capMarsMbps: conn.map((p) => r3(p.capMarsGbps, 1000)),
+        capEarthMultiMbps: conn.map((p, i) => r3(toEarth[i], 1000)),
+        capMarsMultiMbps: conn.map((p, i) => r3(toMars[i], 1000)),
+        latEarthSec: conn.map((p) => r3(p.latEarthSec, 1)),
+        latMarsSec: conn.map((p) => r3(p.latMarsSec, 1)),
+      };
+    }
+    return out;
   }
 }

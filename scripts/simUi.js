@@ -2225,7 +2225,7 @@ export class SimUi {
                   };
                 } catch (e) { console.warn("[Sensitivity] thumbnail render failed:", e?.message); }
               }
-              this._archiveAppend({ id: Date.now() + s.scenarioId, name: tag, ts: new Date().toISOString(), ms: res?.totalMs ?? null, config: s.archiveConfig || {}, sized: sizedOf(res), metrics: m, thumbs, coverage: res.coverage || null });
+              this._archiveAppend({ id: Date.now() + s.scenarioId, name: tag, ts: new Date().toISOString(), ms: res?.totalMs ?? null, config: s.archiveConfig || {}, sized: sizedOf(res), metrics: m, thumbs, coverage: res.coverage || null, fleet: res.fleet || null });
             }
           };
 
@@ -2598,6 +2598,26 @@ export class SimUi {
                     return null;
                   }
                   return this._archiveCaptureCoverage?.() || null;
+                })(),
+                // Fleet block (paper-plan items with `fleet`): a fleet on real
+                // transfer orbits attached to THIS settled backbone, with the
+                // ship network built for each terminal count asked for. Only on
+                // a real date: with the planets pinned by angle (geometry
+                // placement) the ships' orbits would not match them.
+                fleet: (() => {
+                  const cfg = this._planFleet;
+                  if (!cfg || !Array.isArray(sm.lastPossibleLinks)) return null;
+                  if (this.sliders.simulation?.["planet-placement"]?.querySelector?.("input[type=radio]:checked")?.value === "Geometry") return null;
+                  try {
+                    const simDate = sm.simTime.getDate();
+                    return sm.simFlight.measureFleet({
+                      earthEle: sm.simSatellites.getEarth(), marsEle: sm.simSatellites.getMars(),
+                      planets: sm.simSolarSystem.updatePlanetsPositions(simDate),
+                      satellites: sm.simSatellites.updateSatellitesPositions(simDate),
+                      possibleLinks: sm.lastPossibleLinks, simLinkBudget: sm.simLinkBudget, simDate,
+                      ships: cfg.ships || 300, terminals: cfg.terminals || [1, 3], sigmaDays: cfg.sigmaDays ?? 10, seed: cfg.seed || 1,
+                    });
+                  } catch (e) { console.warn("[Sensitivity] fleet measurement failed:", e?.message); return null; }
                 })(),
                 resultTreesData: sm.resultTrees || [],
                 sizedConfig,
@@ -4057,6 +4077,8 @@ export class SimUi {
     // OFF for every other item (a leftover field would slow settles and
     // attach meaningless coverage to non-probe rows). The user's own probe
     // setting is restored from localStorage when the plan run ends.
+    // Fleet block per item (see the live capture): null for items without one.
+    this._planFleet = item.fleet || null;
     const probeCtl = this.simMain?.simProbe;
     if (probeCtl) {
       probeCtl.setEnabled(!!item.probes);
@@ -4381,6 +4403,7 @@ export class SimUi {
         try { this._archiveApplyConfig?.(preState); if (statusEl) statusEl.textContent += " · your pre-plan config was restored"; } catch (e2) { console.error("[PaperPlan] restore failed:", e2); }
       }
       this._liveSettleCapMs = null; // per-item settle limit ends with the plan run
+      this._planFleet = null;       // so does the per-item fleet block
       if (preSimDate) this._planPinClock(preSimDate); // back to the user's simulation date
       // Link coloring was set per item (Flow only where the item solves flow).
       if (preLinkColors) {
@@ -4454,6 +4477,7 @@ export class SimUi {
             // Per-probe coverage distributions ride flattened rows like manual
             // saves (probe-grid items); absent on ordinary sweep rows.
             ...(it.coverage ? { coverage: it.coverage } : {}),
+            ...(it.fleet ? { fleet: it.fleet } : {}),
           }));
         } else out.push(e);
       }
@@ -5036,7 +5060,7 @@ export class SimUi {
         const wallMs = Math.max(0, now - (t.lastAt || now));
         t.lastAt = now;
         t.totalMs = now - (t.startedAt || now);
-        set.items.push({ label: entry.name, ts: entry.ts, ms: entry.ms ?? null, wallMs, deltaSliders: delta, sized: entry.sized, metrics: entry.metrics, thumbs: entry.thumbs || null, coverage: entry.coverage || null });
+        set.items.push({ label: entry.name, ts: entry.ts, ms: entry.ms ?? null, wallMs, deltaSliders: delta, sized: entry.sized, metrics: entry.metrics, thumbs: entry.thumbs || null, coverage: entry.coverage || null, fleet: entry.fleet || null });
         archiveStore.touch(set);
         renderAll();
         // Tell the main window a result landed (it re-reads the shared store).

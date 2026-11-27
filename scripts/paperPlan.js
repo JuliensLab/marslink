@@ -105,6 +105,14 @@
 // fig9-transfer-r40: the 40-ring transfer series at in-ring rates the
 // simulator can settle; fig9-transfer keeps its ring counts 1–20 and no longer
 // asks for 40 rings at 500–4000 Mbps (fleets of up to 5×10⁵ satellites).
+// (4) Probe rows carry the multi-path rate to each planet beside the single-path
+// one. (5) FLEET block: items with `fleet: {ships, terminals}` place a fleet on
+// real transfer orbits (the window in flight on the plan date) on each settled
+// build and attach it with the stated terminals per ship (1 = each ship needs
+// its own link to the relay network; 3 = one link toward the network, two to
+// other ships). On table1-transfer-10g, table1-conc-10g and the new
+// v1-fleet-conc-1g. Geometry-grid items cannot carry it (planets pinned by
+// angle would not match the ships' orbits).
 export const PLAN_VERSION = 12;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
@@ -350,6 +358,7 @@ export const PAPER_PLAN = [
     feeds: "Table 1, Table 2 G5, Fig 14 configs",
     family: "Contoured transfer",
     sliders: { ...BASE },
+    fleet: { ships: 300, terminals: [1, 3] },
     sens: {
       ringSegs: [
         { start: 1, end: 1, step: 1 }, { start: 2, end: 2, step: 1 }, { start: 20, end: 20, step: 1 },
@@ -369,6 +378,7 @@ export const PAPER_PLAN = [
     feeds: "10 Gbps scenario table, concentric row: Earth↔Mars best/median latency and delivered flow on the same date as the transfer rows (table1-transfer-10g)",
     family: "Contoured concentric",
     sliders: { ...BASE },
+    fleet: { ships: 300, terminals: [1, 3] },
     sens: {
       ringSegs: [{ start: 50, end: 50, step: 1 }],
       rate: null,
@@ -547,6 +557,21 @@ export const PAPER_PLAN = [
       flow: false,
     },
     estMin: 8,
+  },
+  {
+    id: "v1-fleet-conc-1g",
+    title: "V1 fleet service — concentric R22 on the plan date (≈1 Gbps)",
+    feeds: "Staged-plan section: service to a fleet in transit at the V1 point. 300 spacecraft on real transfer orbits (the window in flight on the plan date), attached with 1 and with 3 laser terminals per ship; per-ship reach, hops, rate (one route and split over routes) and latency.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    fleet: { ships: 300, terminals: [1, 3] },
+    sens: {
+      ringSegs: [{ start: 22, end: 22, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: 3,
   },
   {
     id: "fig14-coverage",
