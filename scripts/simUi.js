@@ -18,6 +18,11 @@ import { archiveStore } from "./simArchiveStore.js?v=5.69";
 import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.69";
 import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.69";
 
+// Measurement runner, shared between windows through localStorage.
+const MEASURE_LOCK_KEY = "marslinkMeasureLock";   // {id, at}: heartbeat of the window that is measuring
+const MEASURE_LOCK_STALE_MS = 8000;               // no heartbeat for this long: that window is gone
+const MEASURE_QUEUE_KEY = "marslinkMeasureQueue"; // what is left of the run in progress (see _planQueueRead)
+
 export class SimUi {
   constructor(simMain) {
     this.simMain = simMain;
@@ -3631,6 +3636,7 @@ export class SimUi {
       `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">` +
       `<button type="button" id="paper-plan-run" class="btn btn-primary" title="Run the checked items in a separate runner window">▶ Measure selected</button>` +
       `<button type="button" id="paper-plan-continue" class="btn" style="display:none;" title="Resume the measurement sets that were interrupted — completed segments are kept, the partial one is re-run.">⟳ Continue interrupted run</button>` +
+      `<button type="button" id="paper-plan-discard" class="btn" style="display:none;" title="Forget the items an interrupted run had not measured yet. Nothing is deleted from the archive: the item that was cut off stays there, incomplete.">✕ Discard queued run</button>` +
       `<button type="button" id="paper-plan-stop" class="btn" style="display:none;">Stop after current</button>` +
       `<label class="muted" style="font-size:11px; display:flex; gap:4px; align-items:center;"><input type="checkbox" id="paper-plan-rerun"> re-measure items that already have a set</label>` +
       `</div>` +
@@ -3651,6 +3657,7 @@ export class SimUi {
     document.getElementById("paper-plan-run").addEventListener("click", () => this._startMeasureRun({}));
     document.getElementById("paper-plan-view").addEventListener("click", () => this._showPlanOverview());
     document.getElementById("paper-plan-continue").addEventListener("click", () => this._startMeasureRun({ resume: true }));
+    document.getElementById("paper-plan-discard").addEventListener("click", () => this._discardPlanQueue());
     // Per-item delete: removes that item's measurement set from the archive.
     wrap.addEventListener("click", (ev) => {
       const btn = ev.target.closest?.(".paper-plan-clear");
@@ -3664,7 +3671,7 @@ export class SimUi {
     });
     document.getElementById("paper-plan-stop").addEventListener("click", () => {
       if (runnerMode || this._paperPlanRunning) {
-        this._paperPlanStop = true;
+        this._requestPlanStop();
         const st = document.getElementById("paper-plan-status");
         if (st) st.textContent += " · stopping after the current sweep…";
       } else {
@@ -3682,7 +3689,7 @@ export class SimUi {
         const m = e.data || {};
         if (runnerMode) {
           if (m.type === "stop") {
-            this._paperPlanStop = true;
+            this._requestPlanStop();
             const st = document.getElementById("paper-plan-status");
             if (st) st.textContent += " · stop requested from the main window…";
           }
@@ -3707,25 +3714,43 @@ export class SimUi {
     if (!runnerMode && !this._measureProgressTimer) {
       // Keep the "last update" age fresh even between runner messages.
       // Guarded: a logout/login cycle rebuilds this panel, and the timer outlives it.
-      this._measureProgressTimer = setInterval(() => { if (this._runnerMsg) this._renderMeasureProgress(); }, 2000);
+      this._measureProgressTimer = setInterval(() => {
+        if (this._runnerMsg) this._renderMeasureProgress();
+        // The runner's lock going stale is not an event: re-check the buttons.
+        this._syncPlanResumeButtons?.();
+      }, 2000);
     }
 
-    // Show the Continue button whenever an interrupted set exists and nothing is
-    // running. A set is interrupted if its status never reached "complete" — a
-    // page refresh mid-run leaves exactly that, since progress is committed at
-    // every segment boundary. Re-evaluated on every archive render.
-    this._refreshPaperPlanResume = () => {
-      this._refreshPlanChecklist();
+    // Show the Continue button whenever there is something to continue and no
+    // window is measuring: a run that died with items left (its queue, see
+    // _planQueueRead), or sets left incomplete (a set is interrupted if its
+    // status never reached "complete" — progress is committed at every segment
+    // boundary). The Discard button drops a queue. Re-evaluated on every
+    // archive render.
+    this._syncPlanResumeButtons = () => {
       const btn = document.getElementById("paper-plan-continue");
+      const drop = document.getElementById("paper-plan-discard");
       if (!btn) return;
-      const pending = this._incompletePlanSets();
-      const show = pending.length > 0 && !this._paperPlanRunning;
+      const idle = !this._paperPlanRunning && !this._measureLockHolder();
+      const queue = idle ? this._planQueueRead() : null;
+      const pending = idle ? this._incompletePlanSets() : [];
+      const show = idle && (!!queue || pending.length > 0);
       btn.style.display = show ? "" : "none";
-      if (show) {
+      if (drop) drop.style.display = queue ? "" : "none";
+      if (!show) return;
+      if (queue) {
+        const titles = queue.ids.map((id) => PAPER_PLAN.find((p) => p.id === id)?.title || id).join(", ");
+        btn.textContent = `⟳ Continue interrupted run (${queue.ids.length} item${queue.ids.length === 1 ? "" : "s"} left)`;
+        btn.title = `Continue the run that was interrupted: ${titles}. The item that was cut off keeps its completed segments (the partial one is measured again); the others are measured as the run would have.`;
+      } else {
         const names = pending.map((s) => s.name).join(", ");
         btn.textContent = `⟳ Continue interrupted run (${pending.length})`;
         btn.title = `Resume: ${names}. Completed segments are kept; the partially-run segment is re-measured.`;
       }
+    };
+    this._refreshPaperPlanResume = () => {
+      this._refreshPlanChecklist();
+      this._syncPlanResumeButtons();
     };
     // One-shot bootstrap: a logout/login cycle rebuilds the panel, but picking up
     // the runner request and offering the resume prompt must happen once per load.
@@ -3749,8 +3774,8 @@ export class SimUi {
       }
       // A refresh mid-run lands here: offer to pick the run back up, and do it
       // automatically if nobody answers (the common case is an unattended
-      // overnight run whose window reloaded).
-      this._promptResumePlan?.();
+      // overnight run whose window reloaded or whose tab crashed).
+      this._checkInterruptedRun?.();
       if (!runnerMode) this._renderMeasureProgress?.();
     });
   }
@@ -3767,6 +3792,13 @@ export class SimUi {
     if (!resume && !list.length) {
       const st = document.getElementById("paper-plan-status");
       if (st) st.textContent = "Nothing checked.";
+      return null;
+    }
+    if (this._measureLockHolder()) {
+      // Opening the runner window again would reload it in the middle of a
+      // measurement, and the new run would then be refused by the old lock.
+      const st = document.getElementById("paper-plan-status");
+      if (st) st.textContent = "The runner window is already measuring — stop it first (Stop after current), or wait for it to finish.";
       return null;
     }
     const req = { ids: list, resume: !!resume, rerun: !!document.getElementById("paper-plan-rerun")?.checked, ts: Date.now() };
@@ -3813,19 +3845,114 @@ export class SimUi {
       `<div class="muted" style="font-size:11px;">${esc(this._runnerMsg?.text || "")}</div>`;
   }
 
+  /** The measurement lock while its holder is alive (heartbeat fresh), else null. */
+  _measureLockHolder() {
+    try {
+      const lock = JSON.parse(localStorage.getItem(MEASURE_LOCK_KEY) || "null");
+      return lock && Date.now() - (lock.at || 0) < MEASURE_LOCK_STALE_MS ? lock : null;
+    } catch { return null; }
+  }
+
   /**
-   * Post-refresh resume prompt: if a measurement set was left mid-run, ask
-   * whether to continue and auto-continue after 15 s of no answer. Shown once
-   * per page load; "Not now" leaves the ⟳ button in the panel.
+   * The run in progress, as its runner persists it (localStorage, so it
+   * survives a tab crash):
+   *   ids          items still to do, in run order, the one being measured first
+   *   total        how many items the run started with
+   *   rerun        the run's re-measure choice, for the items not started yet
+   *   exec         "live" | "worker", the run's execution mode
+   *   planVersion  PLAN_VERSION when the run started
+   *   startedAt    ms epoch
+   *   current      {id, setId}: the item being measured and its archive set,
+   *                once that set is open
+   * Written when a run starts, updated as items finish, removed when the run
+   * completes or is stopped. One found at page load with no runner alive is a
+   * run that died: _checkInterruptedRun offers to continue all of it.
    */
-  _promptResumePlan() {
+  _planQueueRead() {
+    try {
+      const q = JSON.parse(localStorage.getItem(MEASURE_QUEUE_KEY) || "null");
+      return q && Array.isArray(q.ids) && q.ids.length ? q : null;
+    } catch { return null; }
+  }
+
+  _planQueueWrite(queue) {
+    try {
+      if (queue && queue.ids.length) localStorage.setItem(MEASURE_QUEUE_KEY, JSON.stringify(queue));
+      else localStorage.removeItem(MEASURE_QUEUE_KEY);
+    } catch {}
+  }
+
+  /**
+   * Stop after the current sweep. A stopped run is not picked up again by
+   * itself: its queue is dropped at once (a reload before the sweep ends must
+   * not restart anything) and the set being measured is marked "stopped". It
+   * stays incomplete, so ⟳ Continue can still finish it.
+   */
+  _requestPlanStop() {
+    this._paperPlanStop = true;
+    this._runQueue = null;
+    this._planQueueWrite(null);
+    this._closeResumePrompt?.();
+    const set = this._activeMeasureSet;
+    if (set && set.progress && set.progress.status === "running") this._archiveMarkProgress?.(set, { status: "stopped" });
+  }
+
+  /** Forget what an interrupted run had left to do. Deletes nothing from the archive. */
+  _discardPlanQueue() {
+    const queue = this._planQueueRead();
+    this._planQueueWrite(null);
+    this._closeResumePrompt?.();
+    // The item it was measuring stays in the archive as after a Stop.
+    const set = queue?.current ? archiveStore.all().find((e) => e && e.kind === "set" && e.id === queue.current.setId) : null;
+    if (set && set.progress && set.progress.status === "running") this._archiveMarkProgress?.(set, { status: "stopped" });
+    const st = document.getElementById("paper-plan-status");
+    if (st && queue) st.textContent = `Interrupted run discarded (${queue.ids.length} item${queue.ids.length === 1 ? "" : "s"} were left). Nothing was deleted from the archive.`;
+    this._refreshPaperPlanResume?.();
+  }
+
+  /**
+   * At page load: did a run die? A queue with no runner alive says so (the
+   * window that was measuring crashed or was reloaded): offer to continue it,
+   * and do so after 15 s without an answer. Sets left incomplete without a
+   * queue (a run the user stopped) are not restarted here: the ⟳ Continue
+   * button is there for them.
+   */
+  _checkInterruptedRun() {
+    clearTimeout(this._interruptedRecheck);
+    const queue = this._planQueueRead();
+    if (!queue || this._paperPlanRunning) return;
+    const lock = this._measureLockHolder();
+    if (lock) {
+      // A heartbeat younger than its stale limit: a runner that is alive, or
+      // one that died seconds ago. The first keeps moving it. Look again once
+      // this one would have gone stale.
+      const seen = this._interruptedLockSeen;
+      if (seen && seen.id === lock.id && lock.at > seen.at) return; // it moved: someone is measuring
+      this._interruptedLockSeen = lock;
+      this._interruptedRecheck = setTimeout(() => this._checkInterruptedRun(), MEASURE_LOCK_STALE_MS - (Date.now() - lock.at) + 500);
+      return;
+    }
+    this._promptResumePlan(queue);
+  }
+
+  /**
+   * Resume prompt for a run that died (see _checkInterruptedRun): what is left,
+   * Continue / Not now / Discard, and auto-continue after 15 s of no answer.
+   * "Not now" keeps the queue: the ⟳ Continue button resumes all of it.
+   */
+  _promptResumePlan(queue = this._planQueueRead()) {
     const AUTO_SEC = 15;
-    const pending = this._incompletePlanSets();
-    if (!pending.length || this._paperPlanRunning || document.getElementById("paper-plan-resume-modal")) return;
+    if (!queue || this._paperPlanRunning || document.getElementById("paper-plan-resume-modal")) return;
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    const rows = pending.map((s) => {
-      const p = s.progress || {};
-      return `<li style="margin:2px 0;">${esc(s.name)} <span class="muted">— ${p.segsDone || 0}/${p.segsTotal ?? "?"} segments done, ${(s.items || []).length} runs saved</span></li>`;
+    const cut = queue.current ? archiveStore.all().find((e) => e && e.kind === "set" && e.id === queue.current.setId) : null;
+    const itemsLeft = queue.ids.length;
+    const rows = queue.ids.map((id) => {
+      const title = PAPER_PLAN.find((p) => p.id === id)?.title || id;
+      if (cut && cut.planId === id) {
+        const p = cut.progress || {};
+        return `<li style="margin:2px 0;">${esc(title)} <span class="muted">— interrupted: ${p.segsDone || 0}/${p.segsTotal ?? "?"} segments done, ${(cut.items || []).length} runs saved</span></li>`;
+      }
+      return `<li style="margin:2px 0;">${esc(title)} <span class="muted">— not started</span></li>`;
     }).join("");
     const overlay = document.createElement("div");
     overlay.id = "paper-plan-resume-modal";
@@ -3833,17 +3960,19 @@ export class SimUi {
     overlay.innerHTML =
       `<div role="dialog" aria-modal="true" style="max-width:520px; width:100%; background:var(--bg-1,#12161f); color:var(--text-0,#eee); border:1px solid var(--border-2,#333); border-radius:10px; padding:16px 18px; box-shadow:0 8px 40px rgba(0,0,0,0.6);">` +
       `<div style="font-weight:600; font-size:14px; margin-bottom:6px;">📐 Continue the interrupted measurement run?</div>` +
-      `<div class="muted" style="font-size:12px;">This page reloaded while a paper-measurement run was in progress. Everything measured so far is saved; continuing re-runs only the segment that was cut off.</div>` +
-      `<ul class="muted" style="font-size:12px; margin:8px 0 10px 18px; padding:0;">${rows}</ul>` +
+      `<div class="muted" style="font-size:12px;">This page reloaded while a paper-measurement run was in progress: <b>${itemsLeft} of its ${queue.total ?? itemsLeft} item${(queue.total ?? itemsLeft) === 1 ? "" : "s"}</b> remain${itemsLeft === 1 ? "s" : ""}. Everything measured so far is saved. Continuing finishes the item that was cut off (only its interrupted segment is measured again), then measures the others as the run would have.</div>` +
+      `<ul class="muted" style="font-size:12px; margin:8px 0 10px 18px; padding:0; max-height:40vh; overflow:auto;">${rows}</ul>` +
       `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">` +
       `<button type="button" id="paper-plan-resume-yes" class="btn btn-primary">⟳ Continue</button>` +
-      `<button type="button" id="paper-plan-resume-no" class="btn">Not now</button>` +
+      `<button type="button" id="paper-plan-resume-no" class="btn" title="Keep the run as it is: ⟳ Continue in the panel resumes all of it later.">Not now</button>` +
+      `<button type="button" id="paper-plan-resume-drop" class="btn" title="Forget the items this run had not measured yet. Nothing is deleted from the archive.">Discard the rest of the run</button>` +
       `<span class="muted" id="paper-plan-resume-count" style="font-size:11px;">continuing automatically in ${AUTO_SEC} s…</span>` +
       `</div></div>`;
     document.body.appendChild(overlay);
     let left = AUTO_SEC;
     const countEl = overlay.querySelector("#paper-plan-resume-count");
-    const close = () => { clearInterval(tick); overlay.remove(); };
+    const close = () => { clearInterval(tick); overlay.remove(); this._closeResumePrompt = null; };
+    this._closeResumePrompt = close; // a Stop from the other window, or Discard, closes it
     // In a normal window this opens the runner window; in the runner window it
     // continues locally.
     const go = () => { close(); this._startMeasureRun({ resume: true }); };
@@ -3856,8 +3985,10 @@ export class SimUi {
     overlay.querySelector("#paper-plan-resume-no").addEventListener("click", () => {
       close();
       const st = document.getElementById("paper-plan-status");
-      if (st) st.textContent = "Interrupted run left as-is — use ⟳ Continue interrupted run when ready.";
+      if (st) st.textContent = `Interrupted run kept (${itemsLeft} item${itemsLeft === 1 ? "" : "s"} left) — ⟳ Continue interrupted run when ready, or ✕ Discard queued run.`;
+      this._refreshPaperPlanResume?.();
     });
+    overlay.querySelector("#paper-plan-resume-drop").addEventListener("click", () => this._discardPlanQueue());
   }
 
   /**
@@ -4237,13 +4368,17 @@ export class SimUi {
     // Cross-window lock: two runner windows measuring the same plan would write
     // interleaved items into the same archive set and corrupt it. The holder
     // refreshes a heartbeat; a stale lock (crashed window) is taken over.
-    const LOCK_KEY = "marslinkMeasureLock";
-    const LOCK_STALE_MS = 8000;
+    const LOCK_KEY = MEASURE_LOCK_KEY;
+    const LOCK_STALE_MS = MEASURE_LOCK_STALE_MS;
     const readLock = () => { try { return JSON.parse(localStorage.getItem(LOCK_KEY) || "null"); } catch { return null; } };
     const held = readLock();
     if (held && Date.now() - (held.at || 0) < LOCK_STALE_MS && held.id !== this._measureLockId) {
       const st0 = document.getElementById("paper-plan-status");
       if (st0) st0.textContent = "Another measurement window is already running — not starting a second one (results would interleave).";
+      // If that heartbeat belongs to a window that has just died (this one,
+      // before a reload), a run to continue must not be left waiting for a
+      // click: look again once the lock would be stale.
+      if (opts.resume) this._checkInterruptedRun?.();
       return;
     }
     const lockId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -4295,20 +4430,50 @@ export class SimUi {
       // The runner pins the simulation clock per unit; the user's date comes back at the end.
       preSimDate = this.simMain?.simTime?.getDate?.() || null;
       const appPin = new URL(import.meta.url).searchParams.get("v");
-      const rerun = !opts.resume && document.getElementById("paper-plan-rerun")?.checked;
-      // Resume mode: the work list is the interrupted sets, in archive order.
-      // Normal mode: the checked plan items.
+      // Continuing: the run that died left its queue (what remained, and the
+      // options it was started with). Its choices are kept, not the panel's,
+      // which a reload has put back to the defaults.
+      const queue0 = opts.resume ? this._planQueueRead() : null;
+      if (queue0) {
+        const execRadio = document.getElementById(queue0.exec === "worker" ? "paper-plan-exec-worker" : "paper-plan-exec-live");
+        if (execRadio) execRadio.checked = true;
+        const rr = document.getElementById("paper-plan-rerun");
+        if (rr) rr.checked = !!queue0.rerun;
+      }
+      const rerunAll = queue0 ? !!queue0.rerun : !opts.resume && !!document.getElementById("paper-plan-rerun")?.checked;
+      // The work list. Continuing a run: what its queue still holds, in order
+      // (the item that was cut off first). Continuing without a queue (a run
+      // the user stopped): the incomplete sets, in archive order. Otherwise
+      // the checked plan items.
       let items;
-      if (opts.resume) {
+      if (queue0) {
+        items = queue0.ids.map((id) => PAPER_PLAN.find((p) => p.id === id && !p.manual)).filter(Boolean);
+      } else if (opts.resume) {
         const pending = this._incompletePlanSets();
-        items = pending.map((s) => PAPER_PLAN.find((p) => p.id === s.planId)).filter(Boolean);
+        items = [...new Set(pending.map((s) => PAPER_PLAN.find((p) => p.id === s.planId)).filter(Boolean))];
       } else {
         const wanted = new Set(opts.ids && opts.ids.length
           ? opts.ids
           : [...document.querySelectorAll(".paper-plan-item:checked")].map((c) => c.dataset.id));
         items = PAPER_PLAN.filter((p) => !p.manual && wanted.has(p.id));
       }
-      let n = 0;
+      // Persist the run (see _planQueueRead): from here a crash or a reload is
+      // continued to the end of this list, not only to the end of one item.
+      this._runQueue = items.length
+        ? queue0 || { v: 1, ids: items.map((p) => p.id), total: items.length, rerun: rerunAll, exec: this._planExecMode(), planVersion: PLAN_VERSION, startedAt: Date.now(), current: null }
+        : null;
+      if (this._runQueue) this._planQueueWrite(this._runQueue);
+      const dequeue = (id) => {
+        const q = this._runQueue; // null once the run was stopped
+        if (!q) return;
+        q.ids = q.ids.filter((x) => x !== id);
+        q.current = null;
+        this._planQueueWrite(q);
+      };
+      // Position within the run as started ("4/5" when continuing with two left).
+      const ranBefore = this._runQueue ? Math.max(0, (this._runQueue.total || items.length) - items.length) : 0;
+      const ofTotal = ranBefore + items.length;
+      let n = ranBefore;
       for (const item of items) {
         if (this._paperPlanStop) break;
         n++;
@@ -4316,7 +4481,13 @@ export class SimUi {
         // A set counts as measured only if it finished. Legacy sets (written
         // before progress tracking) have no progress block — treat as complete.
         const done = existing && (!existing.progress || existing.progress.status === "complete");
-        if (existing && done && !opts.resume && !rerun) { status(`${n}/${items.length} · ${item.title}: already measured — skipped`); continue; }
+        // The item this run was measuring when it died: the queue names its
+        // set. It is continued whatever the run's re-measure choice: that
+        // choice already replaced its old set when the item started.
+        const cur = this._runQueue?.current;
+        const cutOff = !!(existing && cur && cur.id === item.id && cur.setId === existing.id);
+        const rerun = rerunAll && !cutOff;
+        if (existing && done && !rerun) { status(`${n}/${ofTotal} · ${item.title}: already measured — skipped`); dequeue(item.id); continue; }
         const segs = item.sens.ringSegs || [];
         // Execution mode: LIVE (default — real sliders + live sim, monitorable
         // in the 3D view) or worker. Live GRID items step the main-UI placement
@@ -4356,12 +4527,12 @@ export class SimUi {
           const keep = set.progress?.itemCount || 0;
           if (set.items.length > keep) set.items.length = keep;
           this._archiveMarkProgress(set, { status: "running", segsTotal: unitsTotal });
-          status(`${n}/${items.length} · resuming ${item.title} at ${unitLabel(startUnit)}…`);
+          status(`${n}/${ofTotal} · resuming ${item.title} at ${unitLabel(startUnit)}…`);
         } else {
           if (existing && (rerun || drift)) this._archiveDeleteSet(existing); // fresh start, no duplicate set
           status(drift
-            ? `${n}/${items.length} · ${item.title}: the plan or exec mode changed since the interrupted run — measuring it again from the start…`
-            : `${n}/${items.length} · preparing ${item.title}…`);
+            ? `${n}/${ofTotal} · ${item.title}: the plan or exec mode changed since the interrupted run — measuring it again from the start…`
+            : `${n}/${ofTotal} · preparing ${item.title}…`);
         }
         // Configure the UI identically whether starting fresh or resuming.
         this._configurePlanItem(item, execMode);
@@ -4374,6 +4545,12 @@ export class SimUi {
             run: { exec: execMode, sens: item.sens, planVersion: PLAN_VERSION, app: appPin, epoch: PLAN_EPOCH_ISO },
             segsTotal: unitsTotal,
           });
+        }
+        // From here this item is "the one being measured": a continued run
+        // resumes this very set, and applies the re-measure choice to the rest.
+        if (this._runQueue) {
+          this._runQueue.current = { id: item.id, setId: set.id };
+          this._planQueueWrite(this._runQueue);
         }
         try {
           for (let u = startUnit; u < unitsTotal; u++) {
@@ -4407,7 +4584,7 @@ export class SimUi {
               setNum("sens-route-end", sg.route.end);
               setNum("sens-route-step", sg.route.step);
             }
-            status(`${n}/${items.length} · ${item.title} — ${unitLabel(u)} running…`);
+            status(`${n}/${ofTotal} · ${item.title} — ${unitLabel(u)} running…`);
             const segT0 = Date.now();
             const itemsBefore = set.items.length;
             await runOnce();
@@ -4422,11 +4599,22 @@ export class SimUi {
             // resumes at u+1 with everything measured so far kept.
             this._archiveMarkProgress(set, { segsDone: u + 1, itemCount: set.items.length });
           }
-          if (!this._paperPlanStop) this._archiveMarkProgress(set, { status: "complete" });
+          // Complete when every unit is in, also when Stop arrived during the
+          // last one. Otherwise the run was stopped part-way: the set says so,
+          // which is what tells a stopped item from one cut off by a crash.
+          if ((set.progress?.segsDone || 0) >= unitsTotal) {
+            this._archiveMarkProgress(set, { status: "complete" });
+            dequeue(item.id);
+          } else if (this._paperPlanStop) {
+            this._archiveMarkProgress(set, { status: "stopped" });
+          }
         } finally {
           this._archiveCloseSet();
         }
       }
+      // The run reached its end: nothing is left to continue. (A run that was
+      // stopped dropped its queue already; one that throws keeps it.)
+      if (!this._paperPlanStop && (this._runQueue || queue0)) this._planQueueWrite(null);
       const left = this._incompletePlanSets().length;
       status(this._paperPlanStop
         ? `Stopped — measured segments are saved${left ? ` · ${left} item(s) can be continued` : ""}.`
@@ -4434,9 +4622,10 @@ export class SimUi {
         : `Done — ${items.length} item(s) processed${left ? ` · ${left} still incomplete` : ""}. Sets are in the Archive tab; 📋 Copy results JSON exports the flat shape.`);
     } catch (e) {
       console.error("[PaperPlan] failed:", e);
-      status("Failed: " + (e?.message || e));
+      status("Failed: " + (e?.message || e) + (this._planQueueRead() ? " · what was left of the run is kept: ⟳ Continue interrupted run picks it up" : ""));
     } finally {
       this._archiveCloseSet();
+      this._runQueue = null; // the persisted copy stays when the run did not reach its end
       // Put the user's pre-plan configuration back (sliders + curves + rebuild).
       if (preState) {
         try { this._archiveApplyConfig?.(preState); if (statusEl) statusEl.textContent += " · your pre-plan config was restored"; } catch (e2) { console.error("[PaperPlan] restore failed:", e2); }
