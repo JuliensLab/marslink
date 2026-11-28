@@ -12,10 +12,10 @@
 // arrivalDate, per-flight delta-V, profile (vehicles/propellant), sats deployed,
 // cycleSize (1 + tankersPerFlight), and the two burn positions (for charting).
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.71";
-import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.71";
-import { hohmannGeometry, earthPositionAt } from "./hohmannTransfer.js?v=5.71";
-import { ESCAPE_BURN_DV_KM_S } from "./simDeployment.js?v=5.71";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.72";
+import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.72";
+import { hohmannGeometry, earthPositionAt } from "./hohmannTransfer.js?v=5.72";
+import { ESCAPE_BURN_DV_KM_S } from "./simDeployment.js?v=5.72";
 
 const MS_PER_DAY = 86400000;
 
@@ -213,6 +213,7 @@ export function planLaunches({ orderedRings, ringElementsByName, earthElements, 
         const escapeDv = simDeployment?.escapeBurnDvKmS ?? ESCAPE_BURN_DV_KM_S;
         outboundDeltaV = {
           deltaV1: escapeDv,
+          fromLeo: true, // already the burn from low Earth orbit (no excess velocity to add)
           deltaV2: 0,
           deltaV_inclination: 0,
           totalDeltaV: escapeDv,

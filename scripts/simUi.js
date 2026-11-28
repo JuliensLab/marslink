@@ -5,18 +5,18 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.71";
-import { LukashianClock } from "./lukashianTime.js?v=5.71";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.71";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.71";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.71";
-import { minOf } from "./simMath.js?v=5.71";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.71";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.71";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.71";
-import { archiveStore } from "./simArchiveStore.js?v=5.71";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.71";
-import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.71";
+} from "./slidersData.js?v=5.72";
+import { LukashianClock } from "./lukashianTime.js?v=5.72";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.72";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.72";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.72";
+import { minOf } from "./simMath.js?v=5.72";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.72";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.72";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.72";
+import { archiveStore } from "./simArchiveStore.js?v=5.72";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.72";
+import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.72";
 
 // Measurement runner, shared between windows through localStorage.
 const MEASURE_LOCK_KEY = "marslinkMeasureLock";   // {id, at}: heartbeat of the window that is measuring
@@ -385,7 +385,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.71").then((m) =>
+        import("./simFTrade.js?v=5.72").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -6684,7 +6684,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.71");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.72");
     let result = null;
     try {
       result = await solveBandDistribution({

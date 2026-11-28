@@ -1,6 +1,6 @@
 // slidersData.js
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.71";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.72";
 
 export const slidersData = {
   display: {

@@ -1,7 +1,7 @@
 // simDeployment.js
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.71";
-import { stationKeepingAccel, ringBaseline, satStationKeeping } from "./simStationKeeping.js?v=5.71";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.72";
+import { stationKeepingAccel, ringBaseline, satStationKeeping } from "./simStationKeeping.js?v=5.72";
 
 // Default launch-to-LEO Δv (km/s). Configurable via the Launch Vehicle category
 // (see setVehicleConfig); this is the fallback before any config is applied.
@@ -10,6 +10,9 @@ const DEFAULT_LAUNCH_TO_LEO_DV_KM_S = 9.5;
 // LEO → Earth-SOI escape (C3 = 0). Used by ring_earth flights, which do not
 // perform a Hohmann transfer — the launcher just pushes the satellite out of
 // Earth's sphere of influence and it ends up in Earth's heliocentric orbit.
+// Flights to the other rings leave Earth with an excess velocity (the
+// heliocentric change of the first Hohmann burn): their burn from LEO is
+// sqrt(v_esc² + v_inf²) − v_circ, see launcherBurnFromLeo_km_s below.
 export const ESCAPE_BURN_DV_KM_S = 3.2;
 
 // Gravitational constant
@@ -629,14 +632,35 @@ export class SimDeployment {
    * @param {number} maxSatCountPerDeploymentFlight_fromLoop - Cap used by the retry loop
    * @param {Object} [outboundDeltaVOverride]
    */
+  /**
+   * Burn from low Earth orbit that leaves Earth with the excess velocity
+   * vInf (km/s): sqrt(v_esc² + vInf²) − v_circ, for the parking orbit whose
+   * escape burn is this.escapeBurnDvKmS (v_esc = √2·v_circ: 7.73 and 10.93 km/s
+   * for 3.2). vInf = 0 gives the escape burn; 1.67 km/s gives 3.33; 2.93 gives 3.59.
+   * Until 2026-11-28 the launcher's burn was taken equal to vInf, which left
+   * Earth's gravity well out of every flight except those to the Earth ring.
+   */
+  launcherBurnFromLeo_km_s(vInf_km_s) {
+    const vCirc = this.escapeBurnDvKmS / (Math.SQRT2 - 1);
+    const vEsc = vCirc * Math.SQRT2;
+    return Math.sqrt(vEsc * vEsc + vInf_km_s * vInf_km_s) - vCirc;
+  }
+
   getMissionProfileOneOrbit(targetOrbitElements, maxSatCountPerDeploymentFlight_fromLoop, outboundDeltaVOverride) {
     // Calculate outbound delta-V using the imported function (or use an injected override)
     const outboundDeltaV_km_per_s =
       outboundDeltaVOverride || calculateHohmannDeltaV_km_s(this.earth, targetOrbitElements);
 
-    const outboundDeltaV1 = this._isEccentricRing(targetOrbitElements.ringName)
+    // Heliocentric velocity change the launcher gives the satellites at departure
+    // (the excess velocity it must leave Earth with)...
+    const departureVInf = this._isEccentricRing(targetOrbitElements.ringName)
       ? outboundDeltaV_km_per_s.deltaV2
       : outboundDeltaV_km_per_s.deltaV1;
+    // ...and the burn that takes from low Earth orbit. An override flagged
+    // `fromLeo` (the launch planner's Earth-ring flights) already gives that burn.
+    const outboundDeltaV1 = outboundDeltaV_km_per_s.fromLeo
+      ? departureVInf
+      : Math.round(this.launcherBurnFromLeo_km_s(departureVInf) * 1000) / 1000;
     const outboundDeltaV2 = this._isEccentricRing(targetOrbitElements.ringName)
       ? outboundDeltaV_km_per_s.deltaV1
       : outboundDeltaV_km_per_s.deltaV2;

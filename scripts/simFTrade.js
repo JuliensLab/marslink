@@ -10,11 +10,13 @@
 // stated unit assumptions (paper Table 3); Starlink-class terminal as the ×1
 // baseline (monostatic, 75 mm class); Wright's law un-applied from the volume
 // price to recover the first-unit terminal cost. Launch follows the website's
-// deployment model analytically (simDeployment.js): per-section Hohmann Δv,
-// Starship does the first burn and returns, satellites do the second burn
-// electrically, tankers refill the mission propellant in LEO.
+// deployment model analytically (simDeployment.js): per section the Starship
+// gives the satellites the heliocentric velocity change of the first Hohmann
+// burn, flown from low Earth orbit (so the burn includes leaving Earth's
+// gravity well), and returns; satellites do the second burn electrically,
+// tankers refill the mission propellant in LEO.
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.71";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.72";
 
 export const DEFAULTS = {
   // Decade ladder; ×1 = Starlink-class hardware as-is. Measurements behind the
@@ -106,8 +108,18 @@ export const DEFAULTS = {
   // band's center plus the pointing burden (beamwidth ∝ λ/D tightens with D).
   betaD: 2.25,
   betaP: 0.8,              // laser + converter cost ∝ (P/P0)^betaP  (f contribution: P)
-  rhoGain: 20,             // coherent → photon-counting + coding headroom (bounded)
-  lossGain: 2,             // recoverable optics/pointing losses (bounded)
+  // Photon-efficiency headroom over the ×1 baseline, on the link budget of the
+  // paper (Section 4.2): aperture efficiency 0.55 per telescope, 5 dB of
+  // optics and pointing losses, 1550 nm. On that budget the baseline terminal
+  // (75 mm, 2 W, 100 Gbps at 3,000 km) receives 13.5 photons per bit, i.e.
+  // 0.074 bit per photon. The improved receiver is taken at 0.5 bit per photon
+  // after coding: 0.5 / 0.0742 = 6.74. The losses are kept at 5 dB (no gain).
+  // With these two values the factor of a terminal is the one the paper's
+  // budget gives it: 0.125 m and 5 W is ×130, and Table B.1 lists the
+  // terminals this model builds. (Until 2026-11-28 the model took ×20 and ×2,
+  // which put its terminals a factor of 6 above that budget.)
+  rhoGain: 6.74,           // photon efficiency: 0.074 → 0.5 bit per photon (bounded)
+  lossGain: 1,             // optics/pointing losses kept at 5 dB
   wallPlug: 0.15,          // optical W per electrical W
   busPerKwM: 0.2,          // $M per kW (solar 0.1 + radiator 0.1), first-unit rates
   massKg: 10,              // ×1 baseline terminal mass
@@ -116,8 +128,8 @@ export const DEFAULTS = {
 
 /* ───────────────────────── model ───────────────────────── */
 
-// Cost-optimal terminal for factor f: engage the bounded cheap levers first
-// (photon efficiency + losses), then split the remainder between aperture
+// Cost-optimal terminal for factor f: engage the bounded cheap lever first
+// (photon efficiency, up to rhoGain), then split the remainder between aperture
 // (gain D⁴, cost ∝ D^betaD) and laser power (gain P, cost ∝ P^betaP + bus kW)
 // by 1-D search. Returns the first-unit cost of a ONE-channel terminal, its
 // bus-power adder, mass, D and P, plus the first-unit cost and mass of one
@@ -229,24 +241,38 @@ export function fleetFor(family, tGbps, f, a = DEFAULTS) {
     total: secs.reduce((s, x) => s + x.S, 0), sections: secs };
 }
 
+// Burn from low Earth orbit that leaves Earth with the excess velocity vInf
+// (km/s): sqrt(v_esc² + vInf²) − v_circ. The parking orbit is the one whose
+// escape burn is escapeDv (v_esc = √2·v_circ): 7.73 and 10.93 km/s for 3.2.
+// vInf = 0 gives the escape burn itself; 1.67 km/s gives 3.33; 2.93 gives 3.59.
+export function leoDepartureDv(vInf, escapeDv) {
+  const vCirc = escapeDv / (Math.SQRT2 - 1), vEsc = vCirc * Math.SQRT2;
+  return Math.sqrt(vEsc * vEsc + vInf * vInf) - vCirc;
+}
+
 // Deployment profile for one section (mirrors simDeployment.js analytically).
-// The Starship performs the section's first burn and a symmetric return; the
-// satellites fly the second Hohmann burn, inclination, station-keeping and
-// end-of-life return on their own electric propulsion (inside their ≈2 t).
-// Tankers refill the full mission propellant in LEO before departure.
+// The Starship gives the satellites the heliocentric velocity change of the
+// section's first burn (vInf), from low Earth orbit, and flies a symmetric
+// return; the satellites fly the second Hohmann burn, inclination,
+// station-keeping and end-of-life return on their own electric propulsion
+// (inside their ≈2 t). Tankers refill the full mission propellant in LEO
+// before departure. Returns dv = the launcher's burn from LEO, and vInf.
 export function deployFor(sectionName, satKg, a = DEFAULTS) {
-  let dv;
+  let dv, vInf;
   if (sectionName === "concentric relay") {
-    dv = calculateHohmannDeltaV_km_s({ a: 1, e: 0, i: 0 }, { a: a.concMeanA, e: 0, i: 0 }).deltaV1;
+    vInf = calculateHohmannDeltaV_km_s({ a: 1, e: 0, i: 0 }, { a: a.concMeanA, e: 0, i: 0 }).deltaV1;
+    dv = leoDepartureDv(vInf, a.escapeDvKmS);
   } else if (sectionName === "planetary rings") {
-    // Earth ring: SOI-escape burn; Mars ring: Hohmann injection. Weight by the
-    // Eq-13 split N ∝ r: Mars share 1.524/(1+1.524).
-    const dvM = calculateHohmannDeltaV_km_s({ a: 1, e: 0, i: 0 }, { a: a.marsA, e: 0, i: 0 }).deltaV1;
+    // Earth ring: escape with no excess; Mars ring: Hohmann injection. Weight by
+    // the Eq-13 split N ∝ r: Mars share 1.524/(1+1.524).
+    const vM = calculateHohmannDeltaV_km_s({ a: 1, e: 0, i: 0 }, { a: a.marsA, e: 0, i: 0 }).deltaV1;
     const wM = a.marsA / (1 + a.marsA);
-    dv = (1 - wM) * a.escapeDvKmS + wM * dvM;
+    vInf = wM * vM;
+    dv = (1 - wM) * a.escapeDvKmS + wM * leoDepartureDv(vM, a.escapeDvKmS);
   } else { // transfer + junction rings: ellipse injection at the Earth-orbit perihelion
     const h = calculateHohmannDeltaV_km_s({ a: 1, e: 0, i: 0 }, { a: a.transferA, e: a.transferE, i: 0 });
-    dv = Math.max(h.deltaV1, h.deltaV2);
+    vInf = Math.max(h.deltaV1, h.deltaV2);
+    dv = leoDepartureDv(vInf, a.escapeDvKmS);
   }
   const ve = 9.81 * a.starshipIspS / 1000;          // km/s exhaust velocity
   const E = Math.exp(dv / ve);
@@ -258,7 +284,7 @@ export function deployFor(sectionName, satKg, a = DEFAULTS) {
   const n = Math.max(1, Math.min(nPay, nProp));
   const propTotal = a.landingPropT + base * (E - 1) + (base * E + n * satT) * (E - 1);
   const tankers = Math.ceil(propTotal / a.leoPayloadT);
-  return { dv, n, tankers, propTotal, launchesPerSat: (1 + tankers) / n };
+  return { dv, vInf, n, tankers, propTotal, launchesPerSat: (1 + tankers) / n };
 }
 
 // Program cost with Wright's law, applied to each PRODUCT on its own count:
@@ -395,7 +421,7 @@ function deployTable(a, term) {
       <td>${(100 * d.launchesPerSat).toFixed(1)}</td></tr>`;
   }).join("");
   return `<h3>Deployment model per section (terminals at the ×100 rung)</h3>
-    <table><thead><tr><th>Section</th><th>Starship Δv</th><th>Sat mass</th>
+    <table><thead><tr><th>Section</th><th>Starship burn from LEO</th><th>Sat mass</th>
     <th>Sats / flight</th><th>Tankers / flight</th><th>Launches / 100 sats</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
@@ -434,7 +460,10 @@ const FIELDS = [
    "ground observatories D^2.5–2.8 (Meinel 1979). Default 2.25 adds the pointing burden — " +
    "beamwidth ∝ λ/D, so aiming tightens as the aperture grows."],
   ["betaP", "Laser cost exponent βP", 0.1],
-  ["rhoGain", "Photon-efficiency headroom ×", 1],
+  ["rhoGain", "Photon-efficiency headroom ×", 0.01,
+   "Gain in bits per photon over the ×1 baseline. Default 6.74: from the 0.074 bit per photon of the baseline " +
+   "terminal (75 mm, 2 W, 100 Gbps at 3,000 km, aperture efficiency 0.55, 5 dB of losses) to 0.5 bit per photon " +
+   "after coding, the value of the paper's link budget. Losses are kept at 5 dB."],
 ];
 
 export function renderFTradePanel(body) {
@@ -520,8 +549,10 @@ function refresh(body) {
      in-ring, one opportunistic (by position: planetary-ring junction / cross-ring link / spacecraft
      service); planetary rings 3; junction rings 2. Satellite bus, launch, planetary-ring and relay
      laws as in the paper's cost model. Launch mirrors the website's deployment model analytically:
-     per section, the Starship flies the first Hohmann burn (transfer-family: the ellipse injection;
-     Earth ring: the 3.2 km/s escape) with a symmetric return and a ${DEFAULTS.landingPropT} t landing
+     per section, the Starship gives the satellites the velocity change of the first Hohmann burn
+     (transfer-family: the ellipse injection), flown from low Earth orbit: the burn is
+     √(v_esc² + Δv²) − v_circ, 3.2 km/s for the Earth ring (escape, no excess), about 3.3 km/s for
+     concentric rings and 3.6 km/s for transfer rings; with a symmetric return and a ${DEFAULTS.landingPropT} t landing
      reserve; the satellites fly the second burn, inclination, station-keeping and end-of-life return
      on their own electric propulsion; tanker count = mission propellant ÷ the per-launch payload;
      every launch (deploy + tanker) is priced under Wright's law.</p>`;
