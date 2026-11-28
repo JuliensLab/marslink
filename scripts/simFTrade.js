@@ -14,7 +14,7 @@
 // Starship does the first burn and returns, satellites do the second burn
 // electrically, tankers refill the mission propellant in LEO.
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.70";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.71";
 
 export const DEFAULTS = {
   // Decade ladder; ×1 = Starlink-class hardware as-is. Measurements behind the
@@ -74,12 +74,13 @@ export const DEFAULTS = {
   // Deployment model (mirrors simDeployment.js analytically). The launcher is
   // the Starship V4 class as announced (targets, not flown: first flight
   // planned for 2027): 200 t to LEO fully reusable, a ship about 40% longer
-  // than V3 holding about 2,300 t of propellant. Dry mass and landing reserve
+  // than V3 with more than 60% more propellant (about 2,600 t against the
+  // 1,600 t of V3; Musk, post on X, 16 November 2026). Dry mass and landing reserve
   // are not published: the 120 t and 20 t of the shorter ship are scaled with
   // that stretch. Same values as the Launch Vehicle sliders (slidersData.js).
   leoPayloadT: 200,        // t to LEO per launch; also a tanker's propellant delivery
   starshipDryT: 170,       // t (simDeployment vehicleProperties.starship)
-  starshipPropCapT: 2300,  // t propellant capacity
+  starshipPropCapT: 2600,  // t propellant capacity
   boosterPropCapT: 4050,   // t, booster propellant (footprint figures only, not in the cost)
   starshipIspS: 370,       // s
   landingPropT: 30,        // t reserved for deorbit + landing
@@ -416,7 +417,8 @@ const FIELDS = [
   ["starshipDryT", "Starship dry mass (t)", 10,
    "Not published for V4. Default 170 t: the 120 t of the shorter ship scaled with the 40% stretch."],
   ["starshipPropCapT", "Starship propellant capacity (t)", 100,
-   "About 2,300 t planned for the V4 ship. It caps the satellites one flight can carry through its burn and return."],
+   "About 2,600 t announced for the V4 ship: more than 60% above the 1,600 t of V3. " +
+   "It caps the satellites one flight can carry through its burn and return."],
   ["starshipIspS", "Starship Isp (s)", 5],
   ["landingPropT", "Landing propellant reserve (t)", 5,
    "Kept for deorbit and landing. Default 30 t: the 20 t of the shorter ship scaled with its dry mass."],
