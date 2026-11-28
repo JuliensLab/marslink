@@ -5,17 +5,17 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.67";
-import { LukashianClock } from "./lukashianTime.js?v=5.67";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.67";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.67";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.67";
-import { minOf } from "./simMath.js?v=5.67";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.67";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.67";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.67";
-import { archiveStore } from "./simArchiveStore.js?v=5.67";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.67";
+} from "./slidersData.js?v=5.68";
+import { LukashianClock } from "./lukashianTime.js?v=5.68";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.68";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.68";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.68";
+import { minOf } from "./simMath.js?v=5.68";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.68";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.68";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.68";
+import { archiveStore } from "./simArchiveStore.js?v=5.68";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.68";
 
 export class SimUi {
   constructor(simMain) {
@@ -376,7 +376,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.67").then((m) =>
+        import("./simFTrade.js?v=5.68").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -6358,7 +6358,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.67");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.68");
     let result = null;
     try {
       result = await solveBandDistribution({

@@ -1,7 +1,7 @@
 // simDeployment.js
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.67";
-import { stationKeepingAccel, ringBaseline, satStationKeeping } from "./simStationKeeping.js?v=5.67";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.68";
+import { stationKeepingAccel, ringBaseline, satStationKeeping } from "./simStationKeeping.js?v=5.68";
 
 // Default launch-to-LEO Δv (km/s). Configurable via the Launch Vehicle category
 // (see setVehicleConfig); this is the fallback before any config is applied.
@@ -161,28 +161,31 @@ export class SimDeployment {
     return Math.round(deltaV_km_per_s * 100) / 100; // Round to 2 decimal places
   }
 
-  // Vehicle Properties (in kg and m/s)
+  // Vehicle Properties (in kg and m/s). Defaults = the Starship V4 class as
+  // announced (200 t to LEO, ship of about 2,300 t of propellant, booster of
+  // about 4,050 t); ship dry mass and landing reserve are assumptions (see the
+  // Launch Vehicle sliders, which override these at runtime).
   vehicleProperties = {
     booster: {
       dryMass_kg: 200000,
-      propellantCapacity_kg: 3000000,
+      propellantCapacity_kg: 4050000,
       deorbitLandingPropellant_kg: 50000,
       isp_s: 350,
       propellantType: "CH4/O2",
     },
     starship: {
-      dryMass_kg: 120000,
-      propellantCapacity_kg: 1200000,
-      deorbitLandingPropellant_kg: 20000,
+      dryMass_kg: 170000,
+      propellantCapacity_kg: 2300000,
+      deorbitLandingPropellant_kg: 30000,
       maxPayloadCapacity_kg: 200000,
       isp_s: 370,
       propellantType: "CH4/O2",
     },
     tanker: {
-      dryMass_kg: 120000,
-      propellantCapacity_kg: 1200000,
+      dryMass_kg: 170000,
+      propellantCapacity_kg: 2300000,
       tankerPropellantCapacity_kg: 200000,
-      deorbitLandingPropellant_kg: 20000,
+      deorbitLandingPropellant_kg: 30000,
       isp_s: 370,
       propellantType: "CH4/O2",
     },

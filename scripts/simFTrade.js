@@ -14,7 +14,7 @@
 // Starship does the first burn and returns, satellites do the second burn
 // electrically, tankers refill the mission propellant in LEO.
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.67";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.68";
 
 export const DEFAULTS = {
   // Decade ladder; ×1 = Starlink-class hardware as-is. Measurements behind the
@@ -71,12 +71,18 @@ export const DEFAULTS = {
   satsPerFlight: 37,       // legacy model only: 1 flight per ≈37 sats, tankers incl.
   satMassKg: 2000,         // ≈2 t satellite class (dry bus + propellant)
   includeLaunch: true,     // add launch cost (deployment-model flights under Wright's law)
-  // Deployment model (mirrors simDeployment.js analytically)
-  leoPayloadT: 100,        // t to LEO per launch; also a tanker's propellant delivery
-  starshipDryT: 120,       // t (simDeployment vehicleProperties.starship)
-  starshipPropCapT: 1200,  // t propellant capacity
+  // Deployment model (mirrors simDeployment.js analytically). The launcher is
+  // the Starship V4 class as announced (targets, not flown: first flight
+  // planned for 2027): 200 t to LEO fully reusable, a ship about 40% longer
+  // than V3 holding about 2,300 t of propellant. Dry mass and landing reserve
+  // are not published: the 120 t and 20 t of the shorter ship are scaled with
+  // that stretch. Same values as the Launch Vehicle sliders (slidersData.js).
+  leoPayloadT: 200,        // t to LEO per launch; also a tanker's propellant delivery
+  starshipDryT: 170,       // t (simDeployment vehicleProperties.starship)
+  starshipPropCapT: 2300,  // t propellant capacity
+  boosterPropCapT: 4050,   // t, booster propellant (footprint figures only, not in the cost)
   starshipIspS: 370,       // s
-  landingPropT: 20,        // t reserved for deorbit + landing
+  landingPropT: 30,        // t reserved for deorbit + landing
   escapeDvKmS: 3.2,        // LEO → Earth-SOI escape (simDeployment.ESCAPE_BURN_DV_KM_S)
   concMeanA: 1.26,         // AU, satellite-weighted mean concentric ring
   transferA: 1.26,         // AU + e of the tangency transfer ellipse (Fig 9)
@@ -401,13 +407,19 @@ const FIELDS = [
    "transceiver chain behind the same telescope. A link that would need more channels than this is built " +
    "as parallel rings instead."],
   ["launchFirstM", "First flight ($M)", 1,
-   "Matches the economics panel's launch-cost slider default ($20M first Starship-class flight)."],
+   "Matches the economics panel's launch-cost slider default ($20M first Starship-class flight). " +
+   "Kept at $20M for the larger V4 vehicle."],
   ["satMassKg", "Satellite mass class (kg)", 100],
   ["leoPayloadT", "Payload to LEO per launch (t)", 10,
-   "Also a tanker's propellant delivery per launch. The simulator's sliders default to 200 t; " +
-   "100 t is the conservative near-term figure. At 200 t the model reproduces the paper's ≈37 sats/flight."],
+   "Also a tanker's propellant delivery per launch. Default 200 t: the announced target of Starship V4, " +
+   "fully reusable (not flown yet). Starship V3 is about 100 t."],
+  ["starshipDryT", "Starship dry mass (t)", 10,
+   "Not published for V4. Default 170 t: the 120 t of the shorter ship scaled with the 40% stretch."],
+  ["starshipPropCapT", "Starship propellant capacity (t)", 100,
+   "About 2,300 t planned for the V4 ship. It caps the satellites one flight can carry through its burn and return."],
   ["starshipIspS", "Starship Isp (s)", 5],
-  ["landingPropT", "Landing propellant reserve (t)", 5],
+  ["landingPropT", "Landing propellant reserve (t)", 5,
+   "Kept for deorbit and landing. Default 30 t: the 20 t of the shorter ship scaled with its dry mass."],
   ["junctionSats", "Junction-ring satellites (transfer)", 500,
    "No closed form in the paper; the plane-node pair needs none (0). Counted at 2 terminals per satellite."],
   ["termVolM", "Terminal volume cost ($M)", 0.01],

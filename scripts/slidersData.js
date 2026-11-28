@@ -1,6 +1,6 @@
 // slidersData.js
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.67";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.68";
 
 export const slidersData = {
   display: {
@@ -415,18 +415,18 @@ export const slidersData = {
 
   launch_vehicle: {
     "booster-dry-mass": { label: "Booster dry mass", description: "Super Heavy booster ~200 t empty.", min: 0, max: 1000000, value: 200000, step: 10000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "booster-propellant-capacity": { label: "Booster propellant capacity", description: "Super Heavy ~3,400 t propellant (V2 ~3,650 t).", min: 0, max: 10000000, value: 3000000, step: 100000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "booster-propellant-capacity": { label: "Booster propellant capacity", description: "Super Heavy: about 3,650 t for V3, about 4,050 t planned for V4.", min: 0, max: 10000000, value: 4050000, step: 50000, unit: " kg", scale: "linear", updateLongTermScore: true },
     "booster-deorbit-propellant": { label: "Booster landing propellant", description: "Reserved for boostback + landing burns.", min: 0, max: 200000, value: 50000, step: 5000, unit: " kg", scale: "linear", updateLongTermScore: true },
     "booster-isp": { label: "Booster engine Isp", description: "Raptor sea-level ~330 s, vacuum ~380 s.", min: 0, max: 600, value: 350, step: 5, unit: " s", scale: "linear", updateLongTermScore: true },
-    "starship-dry-mass": { label: "Starship dry mass", description: "Upper stage ~100–120 t empty (V2/V3).", min: 0, max: 500000, value: 120000, step: 5000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "starship-propellant-capacity": { label: "Starship propellant capacity", description: "V2 ~1,500 t, V3 ~2,300 t of propellant.", min: 0, max: 5000000, value: 1200000, step: 50000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "starship-deorbit-propellant": { label: "Starship landing propellant", description: "Reserved for deorbit + landing burns.", min: 0, max: 100000, value: 20000, step: 2000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "starship-max-payload": { label: "Starship max payload to LEO", description: "Starship V3 ~100 t, V4 ~200 t to LEO (reusable).", min: 0, max: 1000000, value: 200000, step: 10000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "starship-dry-mass": { label: "Starship dry mass", description: "Upper stage: about 100–120 t empty for V2/V3. Not published for V4: 170 t assumed (120 t scaled with the 40% longer ship).", min: 0, max: 500000, value: 170000, step: 5000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "starship-propellant-capacity": { label: "Starship propellant capacity", description: "About 1,600 t for V3, about 2,300 t planned for V4.", min: 0, max: 5000000, value: 2300000, step: 50000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "starship-deorbit-propellant": { label: "Starship landing propellant", description: "Reserved for deorbit + landing burns (20 t for the shorter ship, scaled with dry mass).", min: 0, max: 100000, value: 30000, step: 2000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "starship-max-payload": { label: "Starship max payload to LEO", description: "Starship V3 about 100 t; V4 about 200 t to LEO, fully reusable (announced target, the default).", min: 0, max: 1000000, value: 200000, step: 10000, unit: " kg", scale: "linear", updateLongTermScore: true },
     "starship-isp": { label: "Starship engine Isp", description: "Raptor vacuum ~370–380 s.", min: 0, max: 600, value: 370, step: 5, unit: " s", scale: "linear", updateLongTermScore: true },
-    "tanker-dry-mass": { label: "Tanker dry mass", description: "Tanker Starship variant, similar to crewed dry mass.", min: 0, max: 500000, value: 120000, step: 5000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "tanker-propellant-capacity": { label: "Tanker propellant capacity", description: "Total propellant the tanker can launch with.", min: 0, max: 5000000, value: 1200000, step: 50000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "tanker-transfer-capacity": { label: "Tanker transfer capacity", description: "Propellant delivered to the depot/ship per refuel flight (~100–150 t).", min: 0, max: 1000000, value: 200000, step: 10000, unit: " kg", scale: "linear", updateLongTermScore: true },
-    "tanker-deorbit-propellant": { label: "Tanker landing propellant", description: "Reserved for deorbit + landing burns.", min: 0, max: 100000, value: 20000, step: 2000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "tanker-dry-mass": { label: "Tanker dry mass", description: "Tanker Starship variant, same dry mass as the ship (170 t assumed for V4).", min: 0, max: 500000, value: 170000, step: 5000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "tanker-propellant-capacity": { label: "Tanker propellant capacity", description: "Total propellant the tanker can launch with (about 2,300 t planned for V4).", min: 0, max: 5000000, value: 2300000, step: 50000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "tanker-transfer-capacity": { label: "Tanker transfer capacity", description: "Propellant delivered to the ship per refuel flight: its payload to LEO (about 100 t for V3, 200 t for V4).", min: 0, max: 1000000, value: 200000, step: 10000, unit: " kg", scale: "linear", updateLongTermScore: true },
+    "tanker-deorbit-propellant": { label: "Tanker landing propellant", description: "Reserved for deorbit + landing burns.", min: 0, max: 100000, value: 30000, step: 2000, unit: " kg", scale: "linear", updateLongTermScore: true },
     "tanker-isp": { label: "Tanker engine Isp", description: "Raptor vacuum ~370–380 s.", min: 0, max: 600, value: 370, step: 5, unit: " s", scale: "linear", updateLongTermScore: true },
     "launch-to-leo-dv": { label: "Launch-to-LEO Δv", description: "Surface → LEO Δv incl. losses (~9–9.5 km/s).", min: 0, max: 15, value: 9.5, step: 0.1, unit: " km/s", scale: "linear", updateLongTermScore: true },
     "escape-burn-dv": { label: "Earth-escape burn Δv", description: "LEO → Earth-SOI escape (C3=0), ~3.2 km/s.", min: 0, max: 10, value: 3.2, step: 0.1, unit: " km/s", scale: "linear", updateLongTermScore: true },
