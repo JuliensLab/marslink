@@ -21,6 +21,16 @@ import { SimProbeController } from "./simProbeController.js?v=5.69";
 import { findDepartureWindows } from "./simTransfer.js?v=5.69";
 import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.69";
 
+// Display work is skipped while nobody can see the view. A measurement runner
+// left in a hidden window still ticks the update loop (from a clock worker, see
+// simUi._sensLiveClock), and at 190,000 satellites the per-tick display work
+// (a position entry per satellite, the instance matrices, the link line
+// buffers) was two thirds of every tick. "Nobody can see it" = the document is
+// hidden, or no animation frame has been delivered for RAF_STALL_MS: some
+// embedded panes keep reporting "visible" while they pause requestAnimationFrame.
+const SKIP_DISPLAY_WHEN_HIDDEN = true; // false: update the views on every tick, as before
+const RAF_STALL_MS = 2000;
+
 export class SimMain {
   // Clamp argument to [-1, 1] to prevent NaN from Math.asin domain errors
   constructor() {
@@ -2723,6 +2733,97 @@ export class SimMain {
     if (el && !el.hidden) { el.hidden = true; el._lastMsg = null; }
   }
 
+  // ─── Display work only when the view is shown ───────────────────────
+
+  /**
+   * True when somebody can see the 2D/3D view: the document is visible and
+   * animation frames are being delivered (startSimulationLoop stamps each one).
+   * The update loop skips its display work otherwise.
+   */
+  isDisplayLive() {
+    if (!SKIP_DISPLAY_WHEN_HIDDEN) return true;
+    if (typeof document !== "undefined" && document.hidden) return false;
+    return performance.now() - (this._lastRafAt || 0) < RAF_STALL_MS;
+  }
+
+  /**
+   * Phase 5b of the update loop: the user's fleet overlay and its right-panel
+   * card. `shipsOnly` (a frame captured while hidden) moves the ships and arcs
+   * to `simDate` and draws no extension links: those are recomputed every 20
+   * shown frames, so the last set would belong to an older date and fleet.
+   */
+  _updateFlightOverlay(planets, satellites, simDate, shipsOnly = false) {
+    if (!(this.simDisplay && this.simFlight && this.simFlight.enabled && this.simDisplay.setFlightData)) return;
+    const earthEle = Array.isArray(planets) ? planets.find((p) => p && p.name === "Earth") : null;
+    const marsEle = Array.isArray(planets) ? planets.find((p) => p && p.name === "Mars") : null;
+    this.simFlight.ensureFleet(earthEle, marsEle);
+    const fd = this.simFlight.getRenderData(simDate);
+    if (shipsOnly) { this.simDisplay.setFlightData(fd); return; }
+
+    // Extension links need the constellation backbone (BFS over the full link
+    // graph), so recompute periodically and reuse between refreshes.
+    const possibleLinks = this.simDisplay.possibleLinks;
+    this._flightExtFrame = (this._flightExtFrame || 0) + 1;
+    if (fd.count > 0 && possibleLinks && possibleLinks.length && this.simLinkBudget.maxDistanceAU > 0 && this._flightExtFrame % 20 === 0) {
+      try {
+        this._flightExt = this.simFlight.computeExtension({ planets, satellites, possibleLinks, simLinkBudget: this.simLinkBudget, simDate });
+        this._flightExtVersion++; // bump so the Fleet-link card rebuilds its charts with fresh data
+      } catch (e) { /* overlay is non-fatal */ }
+    }
+    if (this._flightExt && fd.count > 0 && this.simFlight.showShips) {
+      fd.links = this._flightExt.links || [];
+      const connectedSet = new Set((this._flightExt.perShip || []).filter((s) => s.connected).map((s) => s.shipId));
+      for (const sh of fd.ships) sh.connected = connectedSet.has(sh.id);
+    }
+    this.simDisplay.setFlightData(fd);
+    // Keep the right-panel Fleet card live as time animates (throttled).
+    if (this._flightExtFrame % 15 === 0) this.refreshFleetMetric();
+  }
+
+  /** Display half of Phase 5c: hand the probe cloud to the view when it changed. */
+  _pushProbeOverlay() {
+    if (!(this.simDisplay && this.simProbe && this.simProbe.enabled && this.simDisplay.setProbeData)) return;
+    const rd = this.simProbe.getRenderData();
+    if (rd !== this._lastProbeRender || this.simDisplay !== this._lastProbeDisplay) {
+      this.simDisplay.setProbeData(rd);
+      this._lastProbeRender = rd;
+      this._lastProbeDisplay = this.simDisplay;
+    }
+  }
+
+  /**
+   * One frame of the 3D view as it stands now, as a WebP data URL `width` pixels
+   * wide: the visual record stored with each measurement (thumbs.view3d). Does
+   * the display work the update loop skips while hidden (meshes, positions,
+   * link lines, overlays), then renders once and reads the canvas back in the
+   * same task. Display only: no simulation state is advanced, so calling it at
+   * record time cannot change what is recorded. Null when the view is not 3D,
+   * has no size, or lost its WebGL context.
+   */
+  captureViewFrame(width = 640) {
+    const d = this.simDisplay;
+    if (!d || typeof d.captureFrame !== "function") return null;
+    if (this.simSatellites.satellitesTruncated) return null; // the view shows the over-cap error, not a fleet
+    try {
+      const planets = this.simSolarSystem.getSolarSystemData().planets;
+      const satellites = this.simSatellites.getSatellites();
+      if (this.pendingUpdates.has("satellites_display")) {
+        d.setSatellites(satellites);
+        this.pendingUpdates.delete("satellites_display");
+      }
+      d.updatePositions(planets, satellites);
+      if (!this.isDisplayLive()) {
+        // The overlays were last pushed when the view was last shown.
+        if (this._lastTickDate) this._updateFlightOverlay(planets, satellites, this._lastTickDate, true);
+        this._pushProbeOverlay();
+      }
+      return d.captureFrame(width);
+    } catch (e) {
+      console.warn("[Marslink] view frame capture failed:", e?.message || e);
+      return null;
+    }
+  }
+
   // ─── Core update loop ───────────────────────────────────────────────
 
   /**
@@ -2794,6 +2895,11 @@ export class SimMain {
 
     // --- Phase 2: Per-frame satellite positions ---
     const satellites = this.simSatellites.updateSatellitesPositions(simDate);
+    // Whether the views are being shown (see isDisplayLive). Positions above are
+    // computed regardless: the probe field, the fleet measurement and the link
+    // thumbnails read them. Only the work that feeds the 2D/3D views is skipped.
+    const displayLive = this.isDisplayLive();
+    this._lastTickDate = simDate; // for captureViewFrame (a display refresh outside the loop)
 
     // --- Phase 3: Window cache check + worker dispatch ---
     let currentWindowIdx = Math.floor(simDate / this.WINDOW_DURATION);
@@ -2858,43 +2964,24 @@ export class SimMain {
 
     // --- Phase 5: Per-frame display ---
     if (configJustApplied && this.simDisplay) {
-      this.simDisplay.setSatellites(satellites);
+      // Hidden: the instanced meshes are not rebuilt now. "satellites_display"
+      // stays pending (set in Phase 1) and the rebuild happens on the first tick
+      // that is shown, or when a frame is captured (captureViewFrame).
+      if (displayLive) this.simDisplay.setSatellites(satellites);
       // Run the station-keeping model (per-ring + per-sat) on the main-thread deployment
       // FIRST — it feeds both the display (satPhysics) and the deployment-report cost.
       const bodyPos = {};
       for (const p of Object.values(planets)) if (p && p.position) bodyPos[p.name] = p.position;
       this.simDeployment.computeStationKeeping(satellites, this.simSatellites.getOrbitalElements(), bodyPos, this.skCfg);
       this.pushSatellitePhysics();
-      this.pendingUpdates.delete("satellites_display");
+      if (displayLive) this.pendingUpdates.delete("satellites_display");
     }
-    if (this.simDisplay) this.simDisplay.updatePositions(planets, satellites);
+    if (this.simDisplay && displayLive) this.simDisplay.updatePositions(planets, satellites);
 
     // --- Phase 5b: Spacecraft-flight overlay (fleet transfers) ---
-    if (this.simDisplay && this.simFlight && this.simFlight.enabled && this.simDisplay.setFlightData) {
-      const earthEle = Array.isArray(planets) ? planets.find((p) => p && p.name === "Earth") : null;
-      const marsEle = Array.isArray(planets) ? planets.find((p) => p && p.name === "Mars") : null;
-      this.simFlight.ensureFleet(earthEle, marsEle);
-      const fd = this.simFlight.getRenderData(simDate);
-
-      // Extension links need the constellation backbone (BFS over the full link
-      // graph), so recompute periodically and reuse between refreshes.
-      const possibleLinks = this.simDisplay.possibleLinks;
-      this._flightExtFrame = (this._flightExtFrame || 0) + 1;
-      if (fd.count > 0 && possibleLinks && possibleLinks.length && this.simLinkBudget.maxDistanceAU > 0 && this._flightExtFrame % 20 === 0) {
-        try {
-          this._flightExt = this.simFlight.computeExtension({ planets, satellites, possibleLinks, simLinkBudget: this.simLinkBudget, simDate });
-          this._flightExtVersion++; // bump so the Fleet-link card rebuilds its charts with fresh data
-        } catch (e) { /* overlay is non-fatal */ }
-      }
-      if (this._flightExt && fd.count > 0 && this.simFlight.showShips) {
-        fd.links = this._flightExt.links || [];
-        const connectedSet = new Set((this._flightExt.perShip || []).filter((s) => s.connected).map((s) => s.shipId));
-        for (const sh of fd.ships) sh.connected = connectedSet.has(sh.id);
-      }
-      this.simDisplay.setFlightData(fd);
-      // Keep the right-panel Fleet card live as time animates (throttled).
-      if (this._flightExtFrame % 15 === 0) this.refreshFleetMetric();
-    }
+    // Display and right-panel card only (the archived fleet measurement is
+    // simFlight.measureFleet, which builds its own fleet): skipped while hidden.
+    if (displayLive) this._updateFlightOverlay(planets, satellites, simDate);
 
     // --- Phase 5c: Monte-Carlo coverage-field overlay (independent probes) ---
     if (this.simDisplay && this.simProbe && this.simProbe.enabled && this.simDisplay.setProbeData) {
@@ -2919,17 +3006,13 @@ export class SimMain {
 
       // getRenderData is cached, so it returns the same object until the
       // measurement/cloud changes — only re-push to the display when it actually
-      // changed (or the display instance switched 2D↔3D).
-      const rd = this.simProbe.getRenderData();
-      if (rd !== this._lastProbeRender || this.simDisplay !== this._lastProbeDisplay) {
-        this.simDisplay.setProbeData(rd);
-        this._lastProbeRender = rd;
-        this._lastProbeDisplay = this.simDisplay;
-      }
+      // changed (or the display instance switched 2D↔3D). Hidden: the push waits
+      // (the measurement above does not), _lastProbeRender keeps it due.
+      if (displayLive) this._pushProbeOverlay();
       if (this._probeMeasVersion !== this._coverageDrawnVersion) this.refreshCoverageMetric();
     }
 
-    if (this.pendingUpdates.has("satellites_display")) {
+    if (this.pendingUpdates.has("satellites_display") && (displayLive || !this.simDisplay)) {
       if (this.simDisplay) this.simDisplay.setSatellites(satellites);
       this.pendingUpdates.delete("satellites_display");
     }
@@ -2946,11 +3029,16 @@ export class SimMain {
 
   startSimulationLoop() {
     const loop = () => {
+      // Animation-frame heartbeat (see isDisplayLive): stamped before the tick so
+      // a tick driven by a frame always does its display work, and after it so a
+      // long tick does not read as "no frame for a while".
+      this._lastRafAt = performance.now();
       try {
         this.updateLoop();
       } catch (e) {
         console.error("[Marslink] updateLoop error:", e);
       }
+      this._lastRafAt = performance.now();
       requestAnimationFrame(loop);
     };
     loop();

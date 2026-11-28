@@ -1354,6 +1354,33 @@ export class SimDisplay {
     this.composer.render();
   }
 
+  /**
+   * Render one frame now and return it as a WebP data URL `width` pixels wide
+   * (JPEG where WebP encoding is missing), or null when there is nothing to
+   * read. Works while the page is hidden, when animate() is not being called.
+   * The renderer does not preserve its drawing buffer, so the canvas is copied
+   * in the same task as the render, before the browser can clear it.
+   */
+  captureFrame(width = 640, quality = 0.6) {
+    const src = this.renderer && this.renderer.domElement;
+    if (this.stopAnimation || !src || !src.width || !src.height) return null;
+    const gl = this.renderer.getContext();
+    if (gl && typeof gl.isContextLost === "function" && gl.isContextLost()) return null;
+    this.composer.render();
+    const w = Math.min(width, src.width);
+    const h = Math.max(1, Math.round((src.height * w) / src.width));
+    const copy = document.createElement("canvas");
+    copy.width = w;
+    copy.height = h;
+    const ctx = copy.getContext("2d");
+    ctx.fillStyle = "#000"; // the renderer's canvas is transparent where nothing is drawn
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(src, 0, 0, w, h);
+    let url = copy.toDataURL("image/webp", quality);
+    if (!url.startsWith("data:image/webp")) url = copy.toDataURL("image/jpeg", quality);
+    return url;
+  }
+
   dispose() {
     this.stopAnimation = true; // Prevent further animation frames
 

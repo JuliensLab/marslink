@@ -2226,6 +2226,8 @@ export class SimUi {
                   };
                 } catch (e) { console.warn("[Sensitivity] thumbnail render failed:", e?.message); }
               }
+              // Live exec only: the 3D view as it stood when the row was recorded.
+              if (res?.viewFrame) (thumbs ||= { cap: null, flow: null }).view3d = res.viewFrame;
               this._archiveAppend({ id: Date.now() + s.scenarioId, name: tag, ts: new Date().toISOString(), ms: res?.totalMs ?? null, config: s.archiveConfig || {}, sized: sizedOf(res), metrics: m, thumbs, coverage: res.coverage || null, fleet: res.fleet || null });
             }
           };
@@ -2542,6 +2544,15 @@ export class SimUi {
                 const raw = parseFloat(input.value);
                 if (Number.isFinite(raw)) sizedConfig[fullId] = Math.round(this.mapSliderValueToUserFacing(def, raw) * 1e6) / 1e6;
               }
+              // One 3D frame of the state being recorded, kept with the row
+              // (thumbs.view3d). A hidden runner does no display work between
+              // records, so this is the only picture of what was measured: the
+              // capture brings the view up to date, renders once and reads the
+              // canvas back. Display only; nothing recorded below depends on it.
+              let viewFrame = null;
+              if (doArchive) {
+                try { viewFrame = sm.captureViewFrame?.(640) || null; } catch (e) { console.warn("[Sensitivity] 3D frame capture failed:", e?.message); }
+              }
               const res = {
                 satellitesCount: sm.satellitesCount || 0,
                 satsRequested: sm.simSatellites?.requestedSatelliteCount || sm.satellitesCount || 0,
@@ -2641,6 +2652,7 @@ export class SimUi {
                 })(),
                 resultTreesData: sm.resultTrees || [],
                 sizedConfig,
+                viewFrame,
               };
               // The enumeration-time config snapshot predates the live run (it says
               // placement=Date and carries pre-convergence planet rates). Re-snapshot
@@ -3859,13 +3871,14 @@ export class SimUi {
     const m = metrics || {};
     const cc = m.capacityCard, fc = m.flowCard;
     let thumbHtml = "";
-    if (thumbs && (thumbs.cap || thumbs.flow)) {
+    if (thumbs && (thumbs.cap || thumbs.flow || thumbs.view3d)) {
       const img = (src, label) => src
         ? `<figure style="margin:0;"><img src="${src}" alt="${label}" style="width:230px; max-width:45vw; border-radius:6px; border:1px solid var(--border-2,#333); display:block;"><figcaption class="muted" style="font-size:10px; margin-top:2px;">${label}</figcaption></figure>`
         : "";
       thumbHtml = `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">` +
         img(thumbs.cap, "links by capacity (top-down)") +
         img(thumbs.flow, "links by flow — unused links hidden") +
+        img(thumbs.view3d, "3D view when recorded") +
         `</div>`;
     }
     if (!cc && !fc) return `<div class="muted" style="font-size:11px;">no card data recorded for this run</div>`;
@@ -5181,13 +5194,13 @@ export class SimUi {
     // Download every stored thumbnail as one zip — the path from IndexedDB to
     // the hard drive. Entirely client-side: jszip (vendored) assembles the
     // archive in memory and a Blob download saves it to the browser's Downloads
-    // folder. Folder per measurement set, two images per run; the JSON export
-    // stays image-free by design.
+    // folder. Folder per measurement set, up to three images per run (capacity,
+    // flow, 3D view); the JSON export stays image-free by design.
     const zipBtn = document.createElement("button");
     zipBtn.type = "button"; zipBtn.className = "btn";
     zipBtn.style.cssText = "width:100%;";
     zipBtn.textContent = "🖼 Download images (zip)";
-    zipBtn.title = "Save every measurement's capacity/flow thumbnails as a zip (one folder per measurement set). Client-side — lands in your Downloads.";
+    zipBtn.title = "Save every measurement's capacity, flow and 3D-view images as a zip (one folder per measurement set). Client-side — lands in your Downloads.";
     const loadJSZip = () => new Promise((resolve, reject) => {
       if (window.JSZip) return resolve(window.JSZip);
       const s = document.createElement("script");
@@ -5206,7 +5219,7 @@ export class SimUi {
         const files = []; // {path, base64}
         const addPair = (folder, label, thumbs) => {
           if (!thumbs) return;
-          for (const [kind, url] of [["capacity", thumbs.cap], ["flow", thumbs.flow]]) {
+          for (const [kind, url] of [["capacity", thumbs.cap], ["flow", thumbs.flow], ["3d view", thumbs.view3d]]) {
             if (!url) continue;
             files.push({ path: `${folder}/${safe(label)} · ${kind}.${extOf(url)}`, base64: url.split(",")[1] });
           }
