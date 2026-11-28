@@ -15,13 +15,16 @@ import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.69";
 import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.69";
 import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.69";
 import { archiveStore } from "./simArchiveStore.js?v=5.69";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.69";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.69";
 import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.69";
 
 // Measurement runner, shared between windows through localStorage.
 const MEASURE_LOCK_KEY = "marslinkMeasureLock";   // {id, at}: heartbeat of the window that is measuring
 const MEASURE_LOCK_STALE_MS = 8000;               // no heartbeat for this long: that window is gone
 const MEASURE_QUEUE_KEY = "marslinkMeasureQueue"; // what is left of the run in progress (see _planQueueRead)
+// Pre-flight: a run first dry-runs its heaviest unit, unless that unit is
+// expected below this many satellites (short runs do not pay for it).
+const PREFLIGHT_MIN_SATS = 50000;
 
 export class SimUi {
   constructor(simMain) {
@@ -3639,6 +3642,7 @@ export class SimUi {
       `<button type="button" id="paper-plan-discard" class="btn" style="display:none;" title="Forget the items an interrupted run had not measured yet. Nothing is deleted from the archive: the item that was cut off stays there, incomplete.">✕ Discard queued run</button>` +
       `<button type="button" id="paper-plan-stop" class="btn" style="display:none;">Stop after current</button>` +
       `<label class="muted" style="font-size:11px; display:flex; gap:4px; align-items:center;"><input type="checkbox" id="paper-plan-rerun"> re-measure items that already have a set</label>` +
+      `<label class="muted" style="font-size:11px; display:flex; gap:4px; align-items:center;" title="Before the first item, the heaviest unit of the selection (largest expected fleet) is measured once without archiving anything. If it does not settle, or fails a record-time check, the run stops before measuring. Skipped when that unit is expected below ${PREFLIGHT_MIN_SATS.toLocaleString()} satellites."><input type="checkbox" id="paper-plan-preflight" checked> pre-flight: dry-run the heaviest unit first</label>` +
       `</div>` +
       `<div id="paper-plan-status" class="muted" style="font-size:12px; margin-top:6px;"></div>` +
       `<div id="paper-plan-progress" style="display:none; margin-top:8px; border-top:1px solid var(--border-2,#333); padding-top:8px;"></div>`;
@@ -3768,6 +3772,8 @@ export class SimUi {
           document.querySelectorAll(".paper-plan-item").forEach((c) => { if (!c.disabled) c.checked = (req.ids || []).includes(c.dataset.id); });
           const rr = document.getElementById("paper-plan-rerun");
           if (rr) rr.checked = !!req.rerun;
+          const pf = document.getElementById("paper-plan-preflight");
+          if (pf) pf.checked = req.preflight !== false;
           this._runPaperPlan({ resume: !!req.resume, ids: req.ids || null });
           return;
         }
@@ -3801,7 +3807,12 @@ export class SimUi {
       if (st) st.textContent = "The runner window is already measuring — stop it first (Stop after current), or wait for it to finish.";
       return null;
     }
-    const req = { ids: list, resume: !!resume, rerun: !!document.getElementById("paper-plan-rerun")?.checked, ts: Date.now() };
+    const req = {
+      ids: list, resume: !!resume,
+      rerun: !!document.getElementById("paper-plan-rerun")?.checked,
+      preflight: document.getElementById("paper-plan-preflight")?.checked !== false,
+      ts: Date.now(),
+    };
     try { localStorage.setItem("marslinkMeasureRequest", JSON.stringify(req)); } catch {}
     const url = new URL(location.href);
     url.searchParams.set("measure", "run");
@@ -3864,6 +3875,8 @@ export class SimUi {
    *   startedAt    ms epoch
    *   current      {id, setId}: the item being measured and its archive set,
    *                once that set is open
+   *   preflight    {id, title, unit, sats} while the pre-flight dry run is in
+   *                progress (a run that dies there is reported, not continued)
    * Written when a run starts, updated as items finish, removed when the run
    * completes or is stopped. One found at page load with no runner alive is a
    * run that died: _checkInterruptedRun offers to continue all of it.
@@ -3932,7 +3945,44 @@ export class SimUi {
       this._interruptedRecheck = setTimeout(() => this._checkInterruptedRun(), MEASURE_LOCK_STALE_MS - (Date.now() - lock.at) + 500);
       return;
     }
+    if (queue.preflight) {
+      // It died in the pre-flight, before anything was measured: the dry run
+      // of the heaviest unit took the window down, which is what the
+      // pre-flight is there to find out. Say so; do not start the run.
+      const pf = queue.preflight;
+      this._planQueueWrite(null);
+      const text = `Pre-flight failed: the window was reloaded or crashed during the dry run of ${pf.title} — ${pf.unit}` +
+        `${pf.sats > 0 ? ` (about ${Math.round(pf.sats).toLocaleString()} satellites expected)` : ""}. Nothing was measured, the archive is unchanged, and the run was not started.`;
+      const st = document.getElementById("paper-plan-status");
+      if (st) st.textContent = text;
+      this._broadcastMeasure({ type: "done", text });
+      this._refreshPaperPlanResume?.();
+      return;
+    }
     this._promptResumePlan(queue);
+  }
+
+  /**
+   * The heaviest unit among the items a run is about to measure (largest
+   * expected satellite count, paperPlan.js heaviestUnit), with a readable
+   * label, or null. Items that will be skipped (already measured, no
+   * re-measure) do not count.
+   */
+  _planHeaviestUnit(items, rerunAll) {
+    let best = null;
+    for (const item of items) {
+      const existing = archiveStore.all().find((e) => e && e.kind === "set" && e.planId === item.id);
+      const done = existing && (!existing.progress || existing.progress.status === "complete");
+      if (done && !rerunAll) continue;
+      const h = heaviestUnit(item);
+      if (h && (!best || h.sats > best.sats)) best = { item, ...h };
+    }
+    if (!best) return null;
+    const axisUnit = best.item.family === "Contoured transfer"
+      ? (best.item.sens.rate?.mode === "total" ? "Mbps total" : "Mbps/ring")
+      : "routes";
+    best.label = `${best.ringCount} ring${best.ringCount === 1 ? "" : "s"}${best.axisValue != null ? ` · ${best.axisValue} ${axisUnit}` : ""}`;
+    return best;
   }
 
   /**
@@ -4474,7 +4524,79 @@ export class SimUi {
       const ranBefore = this._runQueue ? Math.max(0, (this._runQueue.total || items.length) - items.length) : 0;
       const ofTotal = ranBefore + items.length;
       let n = ranBefore;
-      for (const item of items) {
+      // ── Pre-flight ──────────────────────────────────────────────────────
+      // The largest fleets come late in a plan; a fleet that cannot settle, or
+      // does not fit in memory, used to show up hours in. So before the first
+      // item the heaviest unit of the selection is measured once, exactly as
+      // its item would measure it, with archiving off. Not when continuing a
+      // run: it passed its pre-flight, or was started without one.
+      let preflightFailed = null;
+      if (this._runQueue?.preflight) { delete this._runQueue.preflight; this._planQueueWrite(this._runQueue); }
+      const heavy = !opts.resume && document.getElementById("paper-plan-preflight")?.checked !== false
+        ? this._planHeaviestUnit(items, rerunAll) : null;
+      if (heavy && heavy.sats < PREFLIGHT_MIN_SATS) {
+        console.log(`[Paper plan] pre-flight skipped: the heaviest unit (${heavy.item.id}, ${heavy.label}) is expected at about ${heavy.sats.toLocaleString()} satellites, below ${PREFLIGHT_MIN_SATS.toLocaleString()}`);
+      } else if (heavy) {
+        const pfItem = heavy.item;
+        const pfExec = this._planExecMode();
+        const pfCells = pfExec === "live" ? this._planLiveCells(pfItem.sens.placement) : null;
+        const pfDate = !pfCells && Array.isArray(pfItem.dates) && pfItem.dates.length ? pfItem.dates[0] : null;
+        const unit = heavy.label + (pfCells ? ` · cell E${pfCells[0].e}/M${pfCells[0].m}` : pfDate ? ` · date ${String(pfDate).slice(0, 10)}` : "");
+        // On record before it starts: a window that dies in the dry run must
+        // be reported at the next load, not continued (_checkInterruptedRun).
+        if (this._runQueue) {
+          this._runQueue.preflight = { id: pfItem.id, title: pfItem.title, unit, sats: heavy.sats };
+          this._planQueueWrite(this._runQueue);
+        }
+        status(`Pre-flight · dry run of the heaviest unit: ${pfItem.title} — ${unit} (about ${heavy.sats.toLocaleString()} satellites expected). Nothing is archived…`);
+        // The item's own configuration, then this one scenario of it: the first
+        // cell or date, one ring count, one second-axis value.
+        this._configurePlanItem(pfItem, pfExec);
+        setCheck("opt-archive", false); // the one difference with a measurement
+        this._planPinClock(pfDate ? new Date(pfDate) : undefined);
+        if (pfCells) {
+          this.applySliderValues({
+            "simulation.planet-placement": "Geometry",
+            "simulation.earth-angle-offset-deg": pfCells[0].e,
+            "simulation.mars-angle-offset-deg": pfCells[0].m,
+          });
+        }
+        setCheck("sens-ring-enable", true);
+        setNum("sens-ring-start", heavy.ringCount);
+        setNum("sens-ring-end", heavy.ringCount);
+        setNum("sens-ring-step", 1);
+        if (heavy.axisValue != null) {
+          setCheck("sens-route-enable", true);
+          setNum("sens-route-start", heavy.axisValue);
+          setNum("sens-route-end", heavy.axisValue);
+          setNum("sens-route-step", 1);
+        }
+        this._lastSensitivityResults = null;
+        const pfT0 = Date.now();
+        await runOnce();
+        // The verdict of the sweep's own record-time checks (settled, a window
+        // result for the current build, no design drift, flow solved in time).
+        const rows = this._lastSensitivityResults?.results;
+        const bad = Array.isArray(rows) ? rows.find((r) => r.measureFailed) : null;
+        const why = !Array.isArray(rows) ? "the sweep raised an error (see the console)"
+          : !rows.length ? "it returned no result"
+          : bad ? bad.measureFailed : null;
+        if (this._paperPlanStop) {
+          // Stopped by the user during the dry run: no verdict, nothing to run.
+        } else if (why) {
+          preflightFailed = `Pre-flight FAILED — ${pfItem.title}, ${unit}: ${why}. The run was stopped before measuring anything; the archive is unchanged.`;
+          console.error(`[Paper plan] ${preflightFailed}`);
+          this._runQueue = null;
+          this._planQueueWrite(null);
+        } else {
+          if (this._runQueue) { delete this._runQueue.preflight; this._planQueueWrite(this._runQueue); }
+          const built = rows[0]?.liveMetrics?.satellites;
+          const passed = `Pre-flight passed: ${pfItem.title} — ${unit}${built ? `, ${Number(built).toLocaleString()} satellites` : ""}, ${Math.round((Date.now() - pfT0) / 1000)} s. Starting the run…`;
+          console.log(`[Paper plan] ${passed}`);
+          status(passed);
+        }
+      }
+      for (const item of preflightFailed ? [] : items) {
         if (this._paperPlanStop) break;
         n++;
         const existing = archiveStore.all().find((e) => e.kind === "set" && e.planId === item.id);
@@ -4616,7 +4738,8 @@ export class SimUi {
       // stopped dropped its queue already; one that throws keeps it.)
       if (!this._paperPlanStop && (this._runQueue || queue0)) this._planQueueWrite(null);
       const left = this._incompletePlanSets().length;
-      status(this._paperPlanStop
+      status(preflightFailed ? preflightFailed
+        : this._paperPlanStop
         ? `Stopped — measured segments are saved${left ? ` · ${left} item(s) can be continued` : ""}.`
         : items.length === 0 ? "Nothing to do."
         : `Done — ${items.length} item(s) processed${left ? ` · ${left} still incomplete` : ""}. Sets are in the Archive tab; 📋 Copy results JSON exports the flat shape.`);

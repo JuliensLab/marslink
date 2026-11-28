@@ -25,6 +25,10 @@
 //                          600 s; 3× the flow budget, 120–600 s, on flow items).
 //                          Set on the items whose fleets are large enough that
 //                          an honest converge can take longer.
+//   expectedSats         — optional: satellites of the item's heaviest unit,
+//                          for the runner's pre-flight. Without it the count
+//                          is estimated from family, ring count and rate
+//                          (expectedSats() at the end of this file).
 //   manual + note        — listed but not runnable by the runner (yet)
 //   estMin               — rough serial live-mode duration, for the panel
 
@@ -596,3 +600,70 @@ export const PAPER_PLAN = [
     note: "Optimizer runs (10,000 steps per R at R = 10–40): use the Optimized sensitivity sweep with the band solver configured per §8.5 — hours per point, not suited to the sequential runner.",
   },
 ];
+
+// ── Expected fleet size of a unit (for the runner's pre-flight) ─────────────
+// The pre-flight dry-runs the heaviest unit of a selection before anything is
+// archived, so units have to be ranked without building them. These laws are
+// fitted on the fleets the v11 and v12 campaigns built at the shared baseline
+// above (laser factor ×128, full planetary rings sized by the relay capacity)
+// and reproduce them within a few percent:
+//   Concentric: relay satellites = rings × routes, and on the auto-route ridge
+//     routes ≈ 15.84 × rings (39,600 relay satellites at 50 rings, 228,000 at
+//     120). The two planetary rings together ≈ 17,264 × (relay / 39,600)^0.72
+//     (17,264 at 50 rings, 61,612 at 120).
+//   Transfer: relay satellites ≈ 134.6 × rings × √(in-ring Mbps), 148.5 for a
+//     single ring (3,321 at 1 × 500 Mbps; 107,644 at 40 × 400 Mbps). The two
+//     planetary rings together ≈ 167.6 × √(total Mbps), total = 2 × rings ×
+//     in-ring (5,300 at 1 Gbps; 16,776 at 10 Gbps). Intermediate junction
+//     rings are not counted: up to 12% more on the largest fleets measured.
+// An item whose own sliders leave that baseline (another laser factor, partial
+// planetary rings) should state `expectedSats`.
+
+/** Values of a swept axis {start, end, step}, as the sweep enumerates them; [null] without an axis. */
+const axisValues = (ax) => {
+  if (!ax) return [null];
+  const step = ax.step > 0 ? ax.step : 1;
+  const out = [];
+  for (let v = ax.start; v <= ax.end; v += step) out.push(v);
+  return out.length ? out : [null];
+};
+
+/**
+ * Expected satellite count of one scenario of `item`: `ringCount` relay rings
+ * and `axisValue` on the item's second axis (Mbps for the transfer family,
+ * route count for a concentric item with manual routes; null without one).
+ */
+export function expectedSats(item, ringCount, axisValue = null) {
+  const rings = Math.max(0, +ringCount || 0);
+  if (item.family === "Contoured transfer") {
+    const given = axisValue != null ? +axisValue : 50; // 50 Mbps: the in-ring slider default
+    const inRing = item.sens?.rate?.mode === "total" ? given / (2 * Math.max(1, rings)) : given;
+    const relay = (rings === 1 ? 148.5 : 134.6 * rings) * Math.sqrt(inRing);
+    return Math.round(relay + 167.6 * Math.sqrt(2 * rings * inRing));
+  }
+  const manualRoutes = axisValue != null && item.sliders?.["adapted_rings.auto_route_count"] === "no";
+  const relay = rings * (manualRoutes ? +axisValue : 15.84 * rings);
+  return Math.round(relay + 17264 * Math.pow(relay / 39600, 0.72));
+}
+
+/**
+ * The heaviest scenario `item` asks for: {segIndex, ringCount, axisValue, sats},
+ * or null for a manual item. `axisValue` is null when the item sweeps no second
+ * axis (a concentric item on automatic routes ignores one).
+ */
+export function heaviestUnit(item) {
+  if (!item || item.manual || !item.sens) return null;
+  const hasAxis = item.family === "Contoured transfer" || item.sliders?.["adapted_rings.auto_route_count"] === "no";
+  let best = null;
+  (item.sens.ringSegs || []).forEach((sg, segIndex) => {
+    const step = sg.step > 0 ? sg.step : 1;
+    for (let r = sg.start; r <= sg.end; r += step) {
+      for (const v of axisValues(hasAxis ? sg.route || item.sens.rate : null)) {
+        const sats = expectedSats(item, r, v);
+        if (!best || sats > best.sats) best = { segIndex, ringCount: r, axisValue: v, sats };
+      }
+    }
+  });
+  if (best && item.expectedSats > 0) best.sats = Math.round(item.expectedSats);
+  return best;
+}
