@@ -5,17 +5,18 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.68";
-import { LukashianClock } from "./lukashianTime.js?v=5.68";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.68";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.68";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.68";
-import { minOf } from "./simMath.js?v=5.68";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.68";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.68";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.68";
-import { archiveStore } from "./simArchiveStore.js?v=5.68";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.68";
+} from "./slidersData.js?v=5.69";
+import { LukashianClock } from "./lukashianTime.js?v=5.69";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.69";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.69";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.69";
+import { minOf } from "./simMath.js?v=5.69";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.69";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.69";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.69";
+import { archiveStore } from "./simArchiveStore.js?v=5.69";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO } from "./paperPlan.js?v=5.69";
+import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.69";
 
 export class SimUi {
   constructor(simMain) {
@@ -376,7 +377,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.68").then((m) =>
+        import("./simFTrade.js?v=5.69").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -5598,7 +5599,10 @@ export class SimUi {
       return inp;
     };
 
-    const portsInp = mk("ports", "Laser terminals per ship", 1, 3, 1, "2", " ports");
+    // One terminal points at the relay network, the others at neighbouring ships
+    // (the rule of the archived fleet measurement). Stored under a new key: the
+    // value saved before this rule meant something else.
+    const portsInp = mk("terminals", "Laser terminals per ship (1 to the network)", 1, 3, 1, "3", "");
     const sigmaInp = mk("sigma", "Departure spread (σ)", 0, 60, 1, "10", " days");
     const retInp = mk("return", "Mars→Earth return", 0, 100, 1, "50", " %");
     const capInp = mk("cap", "Flight count cap", 1, 1000, 1, "1000", " legs", (v) => (v >= 1000 ? "∞" : String(v)));
@@ -5612,21 +5616,18 @@ export class SimUi {
     const chartNote = document.createElement("div");
     chartNote.className = "muted";
     chartNote.style.cssText = "font-size:11px;margin:0 2px 3px;";
-    chartNote.textContent = "Drag to shape yearly build rate · click to add · double-click to remove · right-click to type";
+    chartNote.textContent = `Drag to shape yearly build rate · click to add · double-click to remove · right-click to type (1 unit = ${MFG_SCALE} ships/yr). Default: about 200 ships to Mars at the 2035 window, 1,000 at the 2039 window.`;
     content.appendChild(chartNote);
     const chartHost = document.createElement("div");
     chartHost.style.cssText = "padding:2px;";
     content.appendChild(chartHost);
 
-    const MFG_KEY = "spacecraft_flights.manufacturing-curve";
-    const MFG_DEFAULT = [{ x: 0, y: 8 }, { x: 1, y: 60 }];
-    const Y0 = 2025, Y1 = 2050;
-    const buildManufacturing = () => {
-      const anchors = this._getCurve(MFG_KEY, MFG_DEFAULT);
-      const out = {};
-      for (let y = Y0; y <= Y1; y++) out[y] = Math.round(this.simMain.simSatellites.densityFromAnchors(anchors, (y - Y0) / (Y1 - Y0)));
-      return out;
-    };
+    // The chart's 0..100 scale stands for 0..1,000 ships a year (MFG_SCALE). New
+    // key: a curve saved on the old 100-a-year scale would read ten times too high.
+    const MFG_KEY = "spacecraft_flights.manufacturing-curve-v2";
+    const MFG_DEFAULT = MFG_DEFAULT_ANCHORS.map((a) => ({ ...a }));
+    const [Y0, Y1] = MFG_YEARS;
+    const buildManufacturing = () => manufacturingFromAnchors(this._getCurve(MFG_KEY, MFG_DEFAULT));
     const apply = () => {
       const f = this.simMain.simFlight;
       f.showShips = shipsChk.checked;
@@ -5646,7 +5647,7 @@ export class SimUi {
     };
 
     this._buildCurveChart(chartHost, {
-      key: MFG_KEY, defaultY: MFG_DEFAULT, xLabels: [String(Y0), String(Y1)], yTopLabel: "100/yr",
+      key: MFG_KEY, defaultY: MFG_DEFAULT, xLabels: [String(Y0), String(Y1)], yTopLabel: `${(100 * MFG_SCALE).toLocaleString("en-US")}/yr`,
       onCommit: () => apply(), titleEl: mfgLabel,
     });
 
@@ -6358,7 +6359,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.68");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.69");
     let result = null;
     try {
       result = await solveBandDistribution({

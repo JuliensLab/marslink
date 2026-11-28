@@ -1,25 +1,25 @@
 // simMain.js
 
-import { SimUi } from "./simUi.js?v=5.68";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.68";
-import { SimTime } from "./simTime.js?v=5.68";
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.68";
-import { SimSatellites } from "./simSatellites.js?v=5.68";
-import { SimDeployment } from "./simDeployment.js?v=5.68";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.68";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.68";
-import { SimNetwork } from "./simNetwork.js?v=5.68";
+import { SimUi } from "./simUi.js?v=5.69";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.69";
+import { SimTime } from "./simTime.js?v=5.69";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.69";
+import { SimSatellites } from "./simSatellites.js?v=5.69";
+import { SimDeployment } from "./simDeployment.js?v=5.69";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.69";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.69";
+import { SimNetwork } from "./simNetwork.js?v=5.69";
 // Import both SimDisplay implementations with unique names
-import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.68";
-import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.68";
-import { generateReport } from "./reportGenerator.js?v=5.68";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.68";
-import { minOf, maxOf } from "./simMath.js?v=5.68";
-import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.68";
-import { SimFlightController } from "./simFlightController.js?v=5.68";
-import { SimProbeController } from "./simProbeController.js?v=5.68";
-import { findDepartureWindows } from "./simTransfer.js?v=5.68";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.68";
+import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.69";
+import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.69";
+import { generateReport } from "./reportGenerator.js?v=5.69";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.69";
+import { minOf, maxOf } from "./simMath.js?v=5.69";
+import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.69";
+import { SimFlightController } from "./simFlightController.js?v=5.69";
+import { SimProbeController } from "./simProbeController.js?v=5.69";
+import { findDepartureWindows } from "./simTransfer.js?v=5.69";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.69";
 
 export class SimMain {
   // Clamp argument to [-1, 1] to prevent NaN from Math.asin domain errors
@@ -72,7 +72,7 @@ export class SimMain {
     if (typeof window !== "undefined") window.simMain = this;
 
     // --- Worker + triple-buffered window cache (-1/0/+1) ---
-    this.simWorker = new Worker(new URL("./simWorker.js?v=5.68", import.meta.url), { type: "module" });
+    this.simWorker = new Worker(new URL("./simWorker.js?v=5.69", import.meta.url), { type: "module" });
     this.simWorker.onmessage = (event) => this.handleWorkerMessage(event);
     this.simWorker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
     this.simWorker.postMessage({ type: "init" });
@@ -1029,9 +1029,23 @@ export class SimMain {
     inner += `<div class="metric-sub">${reachPct}% reach · max ${hopsMax} hop${hopsMax === 1 ? "" : "s"}${unconnected ? ` · <span style="color:var(--accent-hot)">${unconnected} cut off</span>` : ""}</div>`;
     inner += `<div class="metric-toggle" id="fleetlink-toggle" onclick="window.simMain.cycleFleetLink()"><span class="arrow">${arrow}</span><span>${label}</span></div>`;
 
+    // All ships transmitting at once, served before any other traffic (the
+    // figure of the paper's fleet table), and what that leaves per ship.
+    // Computed on demand (it walks the whole link graph), shown with its date.
+    const sm = ext.summary;
+    const fr = f.fleetRate;
+    const frTip = `Maximum flow from all linked ships to each planet, ships served first. ${sm.terminals} terminal${sm.terminals === 1 ? "" : "s"} per ship: 1 to the relay network${sm.terminals > 1 ? `, ${sm.terminals - 1} to neighbouring ships` : ""}. Takes a few seconds on a large constellation.`;
+    const frLink = (text) => `<span style="cursor:pointer;text-decoration:underline;" onclick="window.simMain.computeFleetRate()">${text}</span>`;
+    const fleetRow = fr
+      ? `<div class="detail-row" title="${frTip}"><span class="detail-label">All ships at once (<span style="color:${E}">Earth</span> / <span style="color:${M}">Mars</span>)</span><span class="detail-value">${fmtCap(fr.toEarthGbps)} / ${fmtCap(fr.toMarsGbps)}</span></div>` +
+        `<div class="detail-row"><span class="detail-label">Per ship</span><span class="detail-value">${fmtCap(fr.toEarthGbps / fr.ships)} / ${fmtCap(fr.toMarsGbps / fr.ships)}</span></div>` +
+        `<div class="detail-row"><span class="detail-label" style="color:var(--text-3)">${fr.ships} ships on ${fr.date.toISOString().slice(0, 10)}</span><span class="detail-value">${frLink("recompute")}</span></div>`
+      : `<div class="detail-row" title="${frTip}"><span class="detail-label">All ships at once</span><span class="detail-value">${frLink("compute")}</span></div>`;
+
     if (state === "compact") {
       const row = (l, v, c) => `<div class="detail-row"><span class="detail-label"${c ? ` style="color:${c}"` : ""}>${l}</span><span class="detail-value">${v}</span></div>`;
       inner += `<div class="metric-details" style="display:block;">`;
+      inner += fleetRow;
       inner += row(`<span style="color:${E}">Earth</span> / <span style="color:${M}">Mars</span> cap`, `${fmtCap(med("capEarthGbps"))} / ${fmtCap(med("capMarsGbps"))}`);
       inner += row(`<span style="color:${E}">Earth</span> / <span style="color:${M}">Mars</span> lag`, `${fmtLat(med("latEarthSec"))} / ${fmtLat(med("latMarsSec"))}`);
       inner += row("To relay (cap · lag)", `${fmtCap(med("capacityGbps"))} · ${fmtLat(med("accessLatencySec"))}`);
@@ -1042,6 +1056,7 @@ export class SimMain {
         ? `<div class="fl-stat"><span class="fl-dot" style="background:${color}"></span><span class="fl-name">${name}</span><span class="fl-vals">${fmt(st.min)} <span class="fl-sep">·</span> <b>${fmt(st.avg)}</b> <span class="fl-sep">·</span> ${fmt(st.max)}</span></div>`
         : `<div class="fl-stat"><span class="fl-dot" style="background:${color}"></span><span class="fl-name">${name}</span><span class="fl-vals" style="color:var(--text-3)">—</span></div>`;
       inner += `<div id="fleetlink-content" style="display:block;">`;
+      inner += fleetRow;
       inner += `<div class="fl-legend">min · <b>avg</b> · max — best single-path · ${conn.length} ship${conn.length === 1 ? "" : "s"}</div>`;
       inner += `<div class="fl-group-title">Capacity to planet</div>`;
       inner += statLine(E, "Earth", stats("capEarthGbps"), fmtCap);
@@ -1059,6 +1074,12 @@ export class SimMain {
       inner += `</div>`;
     }
     return shell(inner);
+  }
+
+  /** Fleet-link card: combined rate of all linked ships, computed on request. */
+  computeFleetRate() {
+    try { this.simFlight.measureFleetRate(); } catch (e) { console.warn("[Marslink] fleet rate failed", e); }
+    this._renderFleetLinkCard();
   }
 
   /** Cycle the Fleet-link card: closed → compact → expanded → closed. */

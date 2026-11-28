@@ -7,17 +7,39 @@
 // available. The fleet sim is cheap and deterministic, so it is recomputed only
 // when its config changes; per-frame work is just propagating in-transit ships.
 
-import { simulateFleet } from "./simFleet.js?v=5.68";
-import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.68";
-import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.68";
-import { allocateShipMesh } from "./simShipNetwork.js?v=5.68";
+import { simulateFleet } from "./simFleet.js?v=5.69";
+import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.69";
+import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.69";
+import { allocateShipMesh } from "./simShipNetwork.js?v=5.69";
 
-// Default manufacturing ramp (interplanetary Starships built per year). The UI
-// (editable chart) will overwrite this; it just makes the overlay show something
-// out of the box.
-function defaultManufacturing() {
+// Default manufacturing ramp (interplanetary Starships built per year), shared
+// with the editable chart of the "Spacecraft flights" section (simUi). Anchors
+// are (x, y): x = 0..1 over MFG_YEARS, y = 0..100 on the chart, one unit being
+// MFG_SCALE ships per year (the chart tops out at 1,000 a year). The default
+// passes through 15, 90, 560 and 1,000 ships a year in 2030, 2035, 2040 and
+// 2050: with every ship on Earth leaving at each window and half of those on
+// Mars coming back, about 200 ships fly to Mars at the 2035 window and about
+// 1,000 at the window of late 2039 (the fleets of the paper's Section 10).
+export const MFG_YEARS = [2025, 2050];
+export const MFG_SCALE = 10;
+export const MFG_DEFAULT_ANCHORS = [{ x: 0, y: 0 }, { x: 0.2, y: 1.5 }, { x: 0.4, y: 9 }, { x: 0.6, y: 56 }, { x: 1, y: 100 }];
+
+/** Ships built per year from chart anchors (piecewise linear, like simSatellites.densityFromAnchors). */
+export function manufacturingFromAnchors(anchors = MFG_DEFAULT_ANCHORS) {
+  const [y0, y1] = MFG_YEARS;
+  const at = (u) => {
+    const n = anchors.length;
+    if (!n) return 0;
+    if (u <= anchors[0].x) return anchors[0].y;
+    if (u >= anchors[n - 1].x) return anchors[n - 1].y;
+    for (let i = 0; i < n - 1; i++) {
+      const a = anchors[i], b = anchors[i + 1];
+      if (u >= a.x && u <= b.x) return b.x - a.x <= 0 ? a.y : a.y + (b.y - a.y) * ((u - a.x) / (b.x - a.x));
+    }
+    return anchors[n - 1].y;
+  };
   const m = {};
-  for (let y = 2026; y <= 2040; y++) m[y] = Math.min(40, 4 + (y - 2026) * 3);
+  for (let y = y0; y <= y1; y++) m[y] = Math.max(0, Math.round(at((y - y0) / (y1 - y0)) * MFG_SCALE));
   return m;
 }
 
@@ -27,11 +49,11 @@ export class SimFlightController {
     this.showShips = true;  // ship markers (+ extension links)
     this.showPaths = true;  // transfer arcs
     this.config = {
-      manufacturingByYear: defaultManufacturing(),
+      manufacturingByYear: manufacturingFromAnchors(),
       returnFraction: 0.5,
       flightCap: 1000,
       sigmaDays: 10,
-      portsPerShip: 2,
+      portsPerShip: 3,        // 1 terminal to the relay network + 2 to neighbouring ships
       seed: 1,
       simStart: new Date(Date.UTC(2025, 0, 1)),
       simEnd: new Date(Date.UTC(2050, 0, 1)),
@@ -47,6 +69,8 @@ export class SimFlightController {
   setConfig(partial) {
     Object.assign(this.config, partial);
     this.fleet = null;
+    this.fleetRate = null;
+    this._lastExt = null;
     this._arcCache.clear();
   }
 
@@ -101,6 +125,13 @@ export class SimFlightController {
    * Returns extension links (in AU endpoints) + per-ship access stats. Call this
    * when the constellation topology is available (not necessarily every frame).
    *
+   * The rule is the one of the archived fleet measurement (measureFleet below):
+   * every ship points ONE terminal at the nearest relay satellite that has a
+   * terminal the backbone left free (one ship per free terminal, shortest links
+   * first, planets excluded); its other terminals (portsPerShip − 1) chain it to
+   * neighbouring ships. A ship with no relay satellite in reach is still
+   * connected when the chain leads to a ship that has a link.
+   *
    * @param {Object} p { planets, satellites, possibleLinks, simLinkBudget, simDate }
    */
   computeExtension({ planets, satellites, possibleLinks, simLinkBudget, simDate }) {
@@ -110,17 +141,60 @@ export class SimFlightController {
     const inTransit = this.fleet.shipsInTransitAt(simDate);
     if (!inTransit.length) return { links: [], perShip: [], summary: { connected: 0, unconnected: 0, total: 0 } };
 
-    const rooted = extractRootedBackbone({ planets, satellites, possibleLinks, simLinkBudget, planetPortBudget: 1e6 });
-    const shipNodes = buildShipNodes(inTransit, simDate, this.config.portsPerShip);
-    const res = computeShipAccessStats({ rooted, shipNodes, simLinkBudget, maxRangeAU: simLinkBudget.maxDistanceAU, possibleLinks });
+    const terminals = Math.max(1, Math.round(this.config.portsPerShip) || 1);
+    const range = simLinkBudget.maxDistanceAU;
+    const rooted = extractRootedBackbone({ planets, satellites, possibleLinks, simLinkBudget, planetPortBudget: 0 });
+    const shipNodes = buildShipNodes(inTransit, simDate, 1);            // the network terminal
+    const res = computeShipAccessStats({ rooted, shipNodes, simLinkBudget, maxRangeAU: range, possibleLinks });
+    const mesh = terminals > 1 ? allocateShipMesh({ shipNodes, ports: terminals - 1, maxRangeAU: range }) : [];
+    const gbpsOf = (au) => simLinkBudget.calculateGbps(simLinkBudget.convertAUtoKM(au));
+    const lagOf = (au) => simLinkBudget.calculateLatencySeconds(simLinkBudget.convertAUtoKM(au));
 
-    // Resolve allocator links (ids → AU endpoints) for drawing, priced per hop
-    // from the endpoint distance (same budget as the chain stats) so the 3D
-    // M/L link labels can annotate them.
+    // Ships without a relay link of their own: reached through the chain, fewest
+    // ship-to-ship hops first, and rated on that one path (like the other rows).
+    const stat = new Map();                                             // node id → per-ship entry
+    shipNodes.forEach((n, i) => stat.set(n.id, res.perShip[i]));
+    const nb = new Map(shipNodes.map((n) => [n.id, []]));
+    for (const l of mesh) { nb.get(l.from).push([l.to, l.distanceAU]); nb.get(l.to).push([l.from, l.distanceAU]); }
+    let frontier = shipNodes.filter((n) => stat.get(n.id).connected).map((n) => n.id);
+    while (frontier.length) {
+      const next = [];
+      for (const id of frontier) {
+        const p = stat.get(id);
+        for (const [m, au] of nb.get(id)) {
+          const q = stat.get(m);
+          if (q.connected) continue;
+          const c = gbpsOf(au), lag = lagOf(au);
+          Object.assign(q, {
+            connected: true, viaShip: true, rootId: p.rootId, hops: p.hops + 1,
+            capacityGbps: Math.min(c, p.capacityGbps), accessLatencySec: p.accessLatencySec + lag,
+            capEarthGbps: Math.min(c, p.capEarthGbps), capMarsGbps: Math.min(c, p.capMarsGbps),
+            latEarthSec: p.latEarthSec + lag, latMarsSec: p.latMarsSec + lag,
+          });
+          next.push(m);
+        }
+      }
+      frontier = next;
+    }
+    const connected = res.perShip.filter((q) => q.connected).length;
+    const summary = { connected, unconnected: shipNodes.length - connected, total: shipNodes.length,
+      terminals, relayLinks: res.alloc.links.length, shipLinks: mesh.length };
+
+    // Kept for measureFleetRate(): the combined rate of the fleet walks the whole
+    // link graph (seconds on a large constellation), so it is computed on demand.
+    this._lastExt = connected ? {
+      date: simDate, terminals, possibleLinks,
+      relayLinks: res.alloc.links.map((l) => ({ fromId: l.from, toId: l.to, gbpsCapacity: gbpsOf(l.distanceAU) })),
+      meshLinks: mesh.map((l) => ({ fromId: l.from, toId: l.to, gbpsCapacity: gbpsOf(l.distanceAU) })),
+      feed: shipNodes.filter((n) => stat.get(n.id).connected).map((n) => ({ fromId: "__fleet", toId: n.id, gbpsCapacity: 1e9 })),
+    } : null;
+
+    // Resolve the links (ids → AU endpoints) for drawing, priced per hop from
+    // the endpoint distance so the 3D M/L link labels can annotate them.
     const posById = new Map();
     for (const r of rooted) posById.set(r.id, r.position);
     for (const n of shipNodes) posById.set(n.id, n.position);
-    const links = res.alloc.links
+    const links = res.alloc.links.concat(mesh)
       .map((l) => {
         const from = posById.get(l.from), to = posById.get(l.to);
         if (!from || !to) return null;
@@ -129,7 +203,29 @@ export class SimFlightController {
       })
       .filter(Boolean);
 
-    return { links, perShip: res.perShip, summary: res.summary };
+    return { links, perShip: res.perShip, summary };
+  }
+
+  /**
+   * All linked ships transmitting at once, served before any other traffic: a
+   * maximum flow from the fleet to each planet through the links of the last
+   * computeExtension (the figure of the paper's fleet table). On demand only:
+   * it walks the whole link graph. The result is kept in `fleetRate` with the
+   * date it was taken at.
+   */
+  measureFleetRate() {
+    const s = this._lastExt;
+    if (!s) return null;
+    const t0 = performance.now();
+    const whole = s.possibleLinks.concat(s.relayLinks, s.meshLinks, s.feed);
+    const all = [{ rootId: "__fleet", limitGbps: 1e9 }];
+    this.fleetRate = {
+      date: s.date, ships: s.feed.length, terminals: s.terminals,
+      toEarthGbps: multipathRates(whole, all, (id) => id === "Earth")[0],
+      toMarsGbps: multipathRates(whole, all, (id) => id === "Mars")[0],
+    };
+    this.fleetRate.ms = Math.round(performance.now() - t0);
+    return this.fleetRate;
   }
   /**
    * One self-contained fleet measurement for the archive. A fleet of `ships`
