@@ -31,6 +31,16 @@ import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.69";
 const SKIP_DISPLAY_WHEN_HIDDEN = true; // false: update the views on every tick, as before
 const RAF_STALL_MS = 2000;
 
+// A computation the worker has started cannot be interrupted. When the build
+// changes meanwhile, its result is for a fleet that no longer exists: it used
+// to run to its end (30 to 48 s at 200,000 satellites) before the new build
+// could start. Now the worker is terminated and a fresh one started as soon as
+// a superseded computation has been running longer than
+// STALE_COMPUTE_CANCEL_MS. Shorter ones are left to finish: starting a worker
+// costs a few hundred milliseconds, and a short computation ends sooner than that.
+const CANCEL_STALE_COMPUTE = true; // false: let a superseded computation run to its end, as before
+const STALE_COMPUTE_CANCEL_MS = 2000;
+
 export class SimMain {
   // Clamp argument to [-1, 1] to prevent NaN from Math.asin domain errors
   constructor() {
@@ -82,14 +92,13 @@ export class SimMain {
     if (typeof window !== "undefined") window.simMain = this;
 
     // --- Worker + triple-buffered window cache (-1/0/+1) ---
-    this.simWorker = new Worker(new URL("./simWorker.js?v=5.69", import.meta.url), { type: "module" });
-    this.simWorker.onmessage = (event) => this.handleWorkerMessage(event);
-    this.simWorker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
-    this.simWorker.postMessage({ type: "init" });
-    this.workerReady = false;
+    this._spawnWorker();
     this.workerBusy = false;
     this.lastRequestId = 0;
     this.inFlightWindowIdx = null; // windowIdx currently being computed by worker
+    this._inFlightEpoch = null;    // configEpoch of that computation (see _cancelStaleCompute)
+    this._inFlightStart = 0;       // performance.now() when it was posted
+    this.workerRestarts = 0;       // superseded computations cancelled so far
 
     // Recalc status (bottom-bar indicator): which phase the worker is in and
     // how long the last run of each phase took (used to drive the progress bar).
@@ -2341,6 +2350,50 @@ export class SimMain {
   }
 
   /**
+   * Start the compute worker. It keeps nothing of ours between computations:
+   * every "compute" message carries the full uiConfig and satellitesConfig, and
+   * the worker rebuilds its link budget, fleet and network from them
+   * (simWorker.js: ensureState, then runPipeline applies the technology,
+   * deployment, fleet cap, fleet and planet placement before computing). A new
+   * worker therefore needs the "init" handshake and nothing else; its "ready"
+   * reply makes handleWorkerMessage post the current build.
+   */
+  _spawnWorker() {
+    const worker = new Worker(new URL("./simWorker.js?v=5.69", import.meta.url), { type: "module" });
+    // A terminated worker can still have messages queued on this side.
+    worker.onmessage = (event) => { if (worker === this.simWorker) this.handleWorkerMessage(event); };
+    worker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
+    worker.postMessage({ type: "init" });
+    this.simWorker = worker;
+    this.workerReady = false;
+  }
+
+  /**
+   * Cancel the computation in flight when it is for a build that has been
+   * replaced and has already cost more than STALE_COMPUTE_CANCEL_MS: terminate
+   * the worker and start a new one, which computes the current build as soon as
+   * it reports ready. Called on every tick, so a computation superseded early
+   * is cancelled when it crosses the threshold, not left to run for a minute.
+   * Returns true when it restarted the worker.
+   */
+  _cancelStaleCompute() {
+    if (!CANCEL_STALE_COMPUTE || !this.workerBusy) return false;
+    if (this._inFlightEpoch === this.configEpoch) return false;
+    const ranMs = performance.now() - this._inFlightStart;
+    if (ranMs < STALE_COMPUTE_CANCEL_MS) return false;
+    console.log(`[Marslink] Worker restarted: the computation for build ${this._inFlightEpoch} (window ${this.inFlightWindowIdx}, ${(ranMs / 1000).toFixed(1)} s in) was superseded by build ${this.configEpoch}`);
+    try { this.simWorker.terminate(); } catch (e) { /* already gone */ }
+    this.workerBusy = false;
+    this.inFlightWindowIdx = null;
+    this._inFlightEpoch = null;
+    this._inFlightComputeFlow = false;
+    this.recalcPhase = "idle";
+    this.workerRestarts++;
+    this._spawnWorker();
+    return true;
+  }
+
+  /**
    * Post a compute request to the worker for a given window.
    * Only one request in flight at a time; if the worker is busy, the caller
    * should wait (the next frame will retry via prefetch).
@@ -2350,6 +2403,8 @@ export class SimMain {
     this.lastRequestId++;
     this.workerBusy = true;
     this.inFlightWindowIdx = windowIdx;
+    this._inFlightEpoch = this.configEpoch;
+    this._inFlightStart = performance.now();
     const computeFlow =
       this.linksColors === "Flow" &&
       (this.simLinkBudget.calctimeMs > 0 || this.pendingUpdates.has("config") || this.pendingUpdates.has("display"));
@@ -2433,8 +2488,11 @@ export class SimMain {
     if (msg.type === "ready") {
       this.workerReady = true;
       console.log("[Marslink] Worker ready");
-      // Kick off initial computation if config is already applied
-      if (this.appliedSatellitesConfig && this._lastUiConfig) {
+      // Kick off the computation if a config is already applied (page start, or a
+      // worker restarted by _cancelStaleCompute). Not while a newer config is
+      // queued: _lastUiConfig is already that one, the fleet is not, and the
+      // next tick builds it and posts the matching pair itself.
+      if (this.appliedSatellitesConfig && this._lastUiConfig && !this.newSatellitesConfig && !this.simSatellites.satellitesTruncated) {
         const simDate = this.simTime.getDate();
         const windowIdx = Math.floor(simDate / this.WINDOW_DURATION);
         this.dispatchWorker(windowIdx, new Date((windowIdx + 0.5) * this.WINDOW_DURATION));
@@ -2876,6 +2934,10 @@ export class SimMain {
       this.pendingUpdates.add("satellites_display");
     }
 
+    // A computation still running for a build that has just been (or was
+    // earlier) replaced: stop it instead of waiting for a result nobody reads.
+    this._cancelStaleCompute();
+
     // --- Cap guard: refuse to run an over-cap (truncated, misleading) sim ---
     // Show an error on the view and skip all compute/display until the user
     // raises the cap or reduces the driving parameters.
@@ -2943,8 +3005,10 @@ export class SimMain {
         }
       }
     } else if (this.pendingUpdates.has("links") || this.pendingUpdates.has("display")) {
-      // Same window but needs refresh (e.g., Flow mode toggled)
-      if (!this.workerBusy) {
+      // Same window but needs refresh (e.g., Flow mode toggled). Not while a
+      // restarted worker is still loading: the request would be dropped and
+      // the flags below cleared with nothing computed.
+      if (!this.workerBusy && this.workerReady) {
         this.windowCache.delete(currentWindowIdx);
         this.dispatchWorker(currentWindowIdx, windowMidDate(currentWindowIdx));
         this.pendingUpdates.delete("links");
