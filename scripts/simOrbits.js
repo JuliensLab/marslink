@@ -1,6 +1,6 @@
 // simOrbits.js
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.69";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.70";
 
 /**
  * Ecliptic longitude (deg) where Earth's and Mars's orbits are closest, used as the

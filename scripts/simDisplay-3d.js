@@ -1,14 +1,14 @@
 // simDisplay-3d.js
 
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js?v=5.69";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js?v=5.69";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js?v=5.69";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js?v=5.69";
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.69";
-import { createCarModel } from "./modelCar.js?v=5.69";
-import { positionFromSolarAngle } from "./simOrbits.js?v=5.69";
-import { stationKeepingAccel, THRUST_BINS, satSchemeT, rampHex, OVER_BUDGET_HEX, isThrustScheme, satStationKeeping, satTotalProp } from "./simStationKeeping.js?v=5.69";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js?v=5.70";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js?v=5.70";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js?v=5.70";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js?v=5.70";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.70";
+import { createCarModel } from "./modelCar.js?v=5.70";
+import { positionFromSolarAngle } from "./simOrbits.js?v=5.70";
+import { stationKeepingAccel, THRUST_BINS, satSchemeT, rampHex, OVER_BUDGET_HEX, isThrustScheme, satStationKeeping, satTotalProp } from "./simStationKeeping.js?v=5.70";
 
 /**
  * Converts astronomical units (AU) to 3D units using a scale factor.
@@ -17,7 +17,7 @@ import { stationKeepingAccel, THRUST_BINS, satSchemeT, rampHex, OVER_BUDGET_HEX,
  * @returns {number} Distance in 3D units
  */
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.69";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.70";
 
 export let sunScaleFactor = SIM_CONSTANTS.SUN_SCALE_FACTOR;
 export let planetScaleFactor = SIM_CONSTANTS.PLANET_SCALE_FACTOR;
