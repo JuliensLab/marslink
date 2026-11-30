@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.78";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.79";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -196,7 +196,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.78";
 // asks 320 Gbps of each in-ring link. The item now sets the line rate to the
 // 10 Tbps of the cost model (100 channels of 100 Gbps), keeps the rings one
 // Hill radius from the planetary orbits, and runs on one geometry.
-export const PLAN_VERSION = 18;
+// v19 (2026-11-30): v2-pair-hill-100g-direct. The junction of a ring that keeps
+// a clearance has a ceiling (private/data/current/paperplans/v17/
+// make_junction_law.py): with one Hill radius it is about 75 Gbps per ring at
+// Earth, so the pair at 100 Gbps (50 Gbps per ring) should close its junctions
+// directly, with about 1,600 links per ring at Earth. v2-pair-hill-100g got an
+// intermediate junction ring from the automatic sizing; this item switches the
+// junction rings off to measure the direct junction. v2-rec-pair-1t stays in
+// the plan as a record: it does not settle, its junctions being above their
+// ceiling (readings in v17/v2-rec-pair-1t-live-capture.json).
+export const PLAN_VERSION = 19;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -832,6 +841,19 @@ export const PAPER_PLAN = [
     sens: { ringSegs: [{ start: v.rings, end: v.rings, step: 1 }], rate: v.rate, placement: "geometry-16", flow: { budgetSec: 90 } },
     estMin: v.est,
   }))),
+  {
+    id: "v2-pair-hill-100g-direct",
+    title: "Pair on the node at 100 Gbps, rings one Hill radius from the planetary orbits, junction rings off, one geometry (flow ON)",
+    feeds: "Check of the junction law: below the ceiling of a junction with a clearance, the junction closes directly and no intermediate junction ring is needed.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-side-clearance-x": 1500000, "adapted_eccentric_rings.mars-side-clearance-x": 1100000,
+      "adapted_eccentric_rings.junction-ring-mode": "manual", "adapted_eccentric_rings.junction-ring-count": 0, "adapted_eccentric_rings.junction-ring-count-mars": 0 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 100000, end: 100000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: { budgetSec: 180 } },
+    heavy: true,
+    settleMaxSec: 1800,
+    expectedSats: 95000,
+    estMin: 10,
+  },
   {
     id: "v2-pair-100g-grid",
     title: "Pair on the node at 100 Gbps, tangent rings, one geometry (flow ON)",
