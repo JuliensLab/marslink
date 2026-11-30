@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.73";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.74";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -137,7 +137,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.73";
 // the rings. The relay rings turn at different rates: two neighbouring rings
 // shift by one satellite spacing in a few weeks, so each date is a different
 // arrangement.
-export const PLAN_VERSION = 13;
+// v14: (1) Items may ask for a snapshot (`snapshot: true`): the row then keeps
+// the position of every satellite and the list of links with their capacity,
+// for figures drawn from simulator output. (2) A geometry item may list its own
+// cells, `placement: { cells: [{ e, m }] }`, besides the 4- and 16-cell grids.
+// (3) ADDED the three fig1-systems-* items: the three systems of the 1 Gbps
+// comparison (the builds of the fig13 grids), one snapshot each, with Earth
+// placed next to the junction of a ring of the transfer pair with the Earth ring.
+// (4) ADDED b4-pair-at-node-1g: the pair built with its apsidal line on the node
+// of the two orbital planes (the other transfer items use the default direction).
+export const PLAN_VERSION = 14;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -609,6 +618,49 @@ export const PAPER_PLAN = [
     },
     estMin: 3,
   },
+  // ── Check of the pair's orientation. The transfer items above build the pair
+  //    with the family's default apsidal direction (longitude 0°), about 50°
+  //    from the line where the two orbital planes cross (longitude 49.6°). This
+  //    item builds it on that line, on four geometries, to compare with the
+  //    same four cells of fig13-grid-tran (E90 × M0/90/180/270).
+  {
+    id: "b4-pair-at-node-1g",
+    title: "Transfer 2 rings @ 1 Gbps, apsidal line on the node of the two planes ×4 geometries (flow ON)",
+    feeds: "The description of the pair in the layout section and in the staged plan (rings anchored where the two orbital planes cross): fleet, delivered capacity and latency of a pair built that way, next to the pair measured everywhere else in the plan.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, "adapted_eccentric_rings.argument-of-perihelion": 50 },
+    sens: {
+      ringSegs: [{ start: 2, end: 2, step: 1 }],
+      rate: { mode: "total", start: 1000, end: 1000, step: 1 },
+      placement: "geometry-4",
+      flow: { budgetSec: 90 },
+    },
+    estMin: 3,
+  },
+  // ── Opening figure: the three systems of the 1 Gbps comparison, drawn from a
+  //    snapshot of each (positions and links). Same builds as the fig13 grids;
+  //    one geometry cell, chosen so that Earth sits next to the place where a
+  //    ring of the transfer pair meets the Earth ring (longitudes 4° to 10°; the
+  //    placement reference is 330°, hence an Earth angle of 43°: Earth at 13°).
+  ...[
+    { key: "conc", family: "Contoured concentric", rings: 22, rate: null, what: "concentric, 22 rings" },
+    { key: "tran2", family: "Contoured transfer", rings: 2, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, what: "transfer, 2 rings" },
+    { key: "tran40", family: "Contoured transfer", rings: 40, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, what: "transfer, 40 rings" },
+  ].map((v) => ({
+    id: `fig1-systems-${v.key}`,
+    title: `Opening figure: ${v.what} at 1 Gbps, positions and links`,
+    feeds: "Opening figure of the paper (the three systems side by side, whole view and detail next to Earth). The row keeps the position of every satellite and every link.",
+    family: v.family,
+    sliders: { ...BASE },
+    snapshot: true,
+    sens: {
+      ringSegs: [{ start: v.rings, end: v.rings, step: 1 }],
+      rate: v.rate,
+      placement: { cells: [{ e: 43, m: 215 }] },
+      flow: false,
+    },
+    estMin: 1,
+  })),
   // ── Placement figure: does a tuned ring profile keep its gain on other dates?
   //    Uniform placement and the four tuned profiles, same inputs otherwise, on
   //    the thirteen PLACEMENT_DATES. Capacity of the explicit routes (the

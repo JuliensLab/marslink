@@ -17,8 +17,8 @@
 // "Connected to both Earth and Mars" is read directly from the possibleLinks
 // graph (the physical/feasible backbone), independent of the max-flow solve.
 
-import { shipPositionAt } from "./simTransfer.js?v=5.73";
-import { allocateShipNetwork, accessChain } from "./simShipNetwork.js?v=5.73";
+import { shipPositionAt } from "./simTransfer.js?v=5.74";
+import { allocateShipNetwork, accessChain } from "./simShipNetwork.js?v=5.74";
 
 // ---------------------------------------------------------------------------
 // Connectivity helper

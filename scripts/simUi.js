@@ -5,18 +5,18 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.73";
-import { LukashianClock } from "./lukashianTime.js?v=5.73";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.73";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.73";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.73";
-import { minOf } from "./simMath.js?v=5.73";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.73";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.73";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.73";
-import { archiveStore } from "./simArchiveStore.js?v=5.73";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.73";
-import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.73";
+} from "./slidersData.js?v=5.74";
+import { LukashianClock } from "./lukashianTime.js?v=5.74";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.74";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.74";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.74";
+import { minOf } from "./simMath.js?v=5.74";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.74";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.74";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.74";
+import { archiveStore } from "./simArchiveStore.js?v=5.74";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.74";
+import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.74";
 
 // Measurement runner, shared between windows through localStorage.
 const MEASURE_LOCK_KEY = "marslinkMeasureLock";   // {id, at}: heartbeat of the window that is measuring
@@ -385,7 +385,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.73").then((m) =>
+        import("./simFTrade.js?v=5.74").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -2236,7 +2236,7 @@ export class SimUi {
               }
               // Live exec only: the 3D view as it stood when the row was recorded.
               if (res?.viewFrame) (thumbs ||= { cap: null, flow: null }).view3d = res.viewFrame;
-              this._archiveAppend({ id: Date.now() + s.scenarioId, name: tag, ts: new Date().toISOString(), ms: res?.totalMs ?? null, config: s.archiveConfig || {}, sized: sizedOf(res), metrics: m, thumbs, coverage: res.coverage || null, fleet: res.fleet || null });
+              this._archiveAppend({ id: Date.now() + s.scenarioId, name: tag, ts: new Date().toISOString(), ms: res?.totalMs ?? null, config: s.archiveConfig || {}, sized: sizedOf(res), metrics: m, thumbs, coverage: res.coverage || null, fleet: res.fleet || null, geometry: res.geometry || null });
             }
           };
 
@@ -2585,6 +2585,29 @@ export class SimUi {
                       // the settled build (flowFresh), so they match the solved links.
                       sm.lastPossibleLinks, sm.simSatellites?.getSatellites?.() || null)
                   : null,
+                // Snapshot asked for by a plan item (item.snapshot): where every
+                // satellite and the two planets are, and every link with its
+                // capacity. Positions are those stored when these links arrived
+                // (same tick), in the plane of the ecliptic. A row of 25,000
+                // satellites weighs about 2 MB, so only items that draw a figure
+                // from it ask for one.
+                geometry: (() => {
+                  if (!this._planSnapshot) return undefined;
+                  const links = sm.lastPossibleLinks, snap = sm.lastPossibleLinkPositions;
+                  if (!Array.isArray(links) || !links.length || !snap) return undefined;
+                  const names = Object.keys(snap);
+                  const index = new Map(names.map((n, i) => [n, i]));
+                  const r6 = (v) => Math.round(v * 1e6) / 1e6;
+                  const xy = new Array(names.length * 2);
+                  names.forEach((n, i) => { xy[2 * i] = r6(snap[n].x); xy[2 * i + 1] = r6(snap[n].y); });
+                  const flat = [];
+                  for (const l of links) {
+                    const a = index.get(l.fromId), b = index.get(l.toId);
+                    if (a === undefined || b === undefined) continue;
+                    flat.push(a, b, Math.round((l.gbpsCapacity || 0) * 1e6) / 1e3);
+                  }
+                  return { unit: "AU, heliocentric, in the plane of the ecliptic", names, xy, links: flat, linkFields: ["from: index in names", "to: index in names", "capacity in Mbps"] };
+                })(),
                 // Thumbnail geometry from the LIVE state (links + current positions),
                 // the same shape the worker path returns — rendered at the shared
                 // archive site into the two per-measurement images.
@@ -4128,9 +4151,10 @@ export class SimUi {
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const segN = (sg) => Math.floor(((sg.end - sg.start) / (sg.step || 1))) + 1;
     const axisN = (ax) => (ax ? Math.floor(((ax.end - ax.start) / (ax.step || 1))) + 1 : 1);
-    const placeN = (pl) => (pl === "geometry-16" ? 16 : pl === "geometry-4" ? 4 : pl && pl.samples ? pl.samples : 1);
+    const placeN = (pl) => (pl === "geometry-16" ? 16 : pl === "geometry-4" ? 4 : pl && pl.samples ? pl.samples : pl && Array.isArray(pl.cells) ? pl.cells.length : 1);
     const placeTxt = (pl) => (pl === "geometry-16" || pl === "geometry-4"
       ? `${pl} (planets by angle grid, date-decoupled)`
+      : pl && Array.isArray(pl.cells) ? `planets by angle: ${pl.cells.map((c) => `E${c.e}/M${c.m}`).join(", ")}`
       : pl && pl.dateRangeDays ? `date range: ${pl.samples} dates over ${pl.dateRangeDays} d from the current sim date`
       : "current sim date (real ephemeris)");
     const ringTxt = (sg) => (sg.start === sg.end ? `R = ${sg.start}` : `R = ${sg.start}…${sg.end} step ${sg.step || 1}`);
@@ -4263,6 +4287,9 @@ export class SimUi {
     const ANG = [0, 90, 180, 270];
     if (placement === "geometry-16") return ANG.flatMap((e) => ANG.map((m) => ({ e, m })));
     if (placement === "geometry-4") return ANG.map((m) => ({ e: 90, m }));
+    // An item may list its own cells: placement { cells: [{ e, m }] } (angles in
+    // degrees, as the two placement sliders take them).
+    if (placement && typeof placement === "object" && Array.isArray(placement.cells)) return placement.cells.map((c) => ({ e: c.e, m: c.m }));
     return null;
   }
 
@@ -4293,6 +4320,9 @@ export class SimUi {
     // setting is restored from localStorage when the plan run ends.
     // Fleet block per item (see the live capture): null for items without one.
     this._planFleet = item.fleet || null;
+    // Snapshot per item (see the live capture): positions of every satellite and
+    // the list of links, kept with the row, for figures drawn from simulator output.
+    this._planSnapshot = !!item.snapshot;
     const probeCtl = this.simMain?.simProbe;
     if (probeCtl) {
       probeCtl.setEnabled(!!item.probes);
@@ -4763,6 +4793,7 @@ export class SimUi {
       }
       this._liveSettleCapMs = null; // per-item settle limit ends with the plan run
       this._planFleet = null;       // so does the per-item fleet block
+      this._planSnapshot = false;   // and the per-item snapshot of positions and links
       if (preSimDate) this._planPinClock(preSimDate); // back to the user's simulation date
       // Link coloring was set per item (Flow only where the item solves flow).
       if (preLinkColors) {
@@ -5419,7 +5450,7 @@ export class SimUi {
         const wallMs = Math.max(0, now - (t.lastAt || now));
         t.lastAt = now;
         t.totalMs = now - (t.startedAt || now);
-        set.items.push({ label: entry.name, ts: entry.ts, ms: entry.ms ?? null, wallMs, deltaSliders: delta, sized: entry.sized, metrics: entry.metrics, thumbs: entry.thumbs || null, coverage: entry.coverage || null, fleet: entry.fleet || null });
+        set.items.push({ label: entry.name, ts: entry.ts, ms: entry.ms ?? null, wallMs, deltaSliders: delta, sized: entry.sized, metrics: entry.metrics, thumbs: entry.thumbs || null, coverage: entry.coverage || null, fleet: entry.fleet || null, geometry: entry.geometry || null });
         archiveStore.touch(set);
         renderAll();
         // Tell the main window a result landed (it re-reads the shared store).
@@ -6692,7 +6723,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.73");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.74");
     let result = null;
     try {
       result = await solveBandDistribution({
