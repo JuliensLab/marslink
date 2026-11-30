@@ -1,7 +1,7 @@
 // simSatellites.js
 
-import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.76";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.76";
+import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.77";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.77";
 
 export class SimSatellites {
   constructor(simLinkBudget, planets) {

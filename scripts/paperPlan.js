@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.76";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.77";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -170,7 +170,24 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.76";
 // October 2026 does, 13° from the node), a fleet that leaves elsewhere does
 // not. One window says little about the pair; five give the spread. The
 // concentric item is the reference: rings all around the Sun.
-export const PLAN_VERSION = 16;
+// v17: the simulations asked for by an independent referee read of the paper.
+// (1) THE RECOMMENDED SYSTEMS THEMSELVES. The paper recommends a concentric
+// system of 1 Gbps and a pair of 1 Tbps at a laser factor of 100. The factor is
+// a power of two in the simulator, and capacity is linear in it (item
+// f-linearity-conc-* checks that on one build at 64, 128 and 256), so the same
+// fleets are built at 128 for 1.28 times the capacity: v1-rec-grid is the
+// concentric system with 24 rings over 16 geometries, v2-rec-pair-1t the pair at
+// 1.28 Tbps (about 340,000 satellites). (2) THE PAIR AT SCALE: v2-pair-100g-grid,
+// the pair at 100 Gbps over 16 geometries, between the 10 Gbps already measured
+// and the 1.28 Tbps. (3) CLEARANCE: every transfer item builds its rings tangent
+// to the planetary orbits (clearance 0). v2-pair-clearance-1g keeps the rings
+// outside the standoff of each planet (7 and 2.3 million km). (4) SUN EXCLUSION
+// at 10° and 20° (the baseline is 5°) for the three systems of 1 Gbps over 16
+// geometries, and at 0° for reference. (5) SYNODIC CYCLE: v1-rec-dates and
+// v2-pair-dates, 13 dates spread over one synodic period, flow solve on.
+// (6) The fig1-systems-* snapshots are taken with the flow solve on, so that a
+// solver outside the simulator can be checked against them.
+export const PLAN_VERSION = 17;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -217,6 +234,13 @@ export const PLAN_EPOCH_ISO = "2027-01-30T12:00:00Z";
 // longitudes about 13°, 31°, 84°, 8° and 44° away from the node line.
 export const FLEET_WINDOW_DATES = [
   "2027-01-30T12:00:00Z", "2029-03-13T12:00:00Z", "2031-05-15T12:00:00Z", "2033-08-02T12:00:00Z", "2035-09-26T12:00:00Z",
+];
+
+// Thirteen dates spread over one synodic period (780 days) from the plan epoch.
+export const SYNODIC_DATES = [
+  "2027-01-30T12:00:00Z", "2027-04-05T12:00:00Z", "2027-06-09T12:00:00Z", "2027-08-13T12:00:00Z", "2027-10-17T12:00:00Z",
+  "2027-12-21T12:00:00Z", "2028-02-24T12:00:00Z", "2028-04-29T12:00:00Z", "2028-07-03T12:00:00Z", "2028-09-06T12:00:00Z",
+  "2028-11-10T12:00:00Z", "2029-01-14T12:00:00Z", "2029-03-20T12:00:00Z",
 ];
 
 export const PLACEMENT_DATES = [
@@ -706,10 +730,123 @@ export const PAPER_PLAN = [
       ringSegs: [{ start: v.rings, end: v.rings, step: 1 }],
       rate: v.rate,
       placement: { cells: [{ e: 76, m: 215 }] },
-      flow: false,
+      flow: { budgetSec: 90 },
     },
+    estMin: 2,
+  })),
+  // ── v17: the recommended systems, the pair at scale, clearance, Sun exclusion, synodic cycle.
+  ...[6, 8].map((x) => ({
+    id: `f-linearity-conc-x${2 ** x}`,
+    title: `Linearity in the laser factor: concentric, 24 rings at ×${2 ** x}`,
+    feeds: "The statement that capacity is linear in the laser factor, which lets the systems recommended at a factor of 100 be simulated at 128: the same build at 64, 128 (v1-rec-dates, plan date) and 256.",
+    family: "Contoured concentric",
+    sliders: { ...BASE, "laser_technology.improvement-factor": x },
+    sens: { ringSegs: [{ start: 24, end: 24, step: 1 }], rate: null, placement: "current", flow: false },
     estMin: 1,
   })),
+  {
+    id: "v1-rec-grid",
+    title: "First system as recommended: concentric, 24 rings ×16 geometries (flow ON)",
+    feeds: "The first system of the staged plan: 1 Gbps at a laser factor of 100 is 1.28 Gbps at 128, about 24 rings. Fleet, delivered capacity and latency over 16 geometries.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: { ringSegs: [{ start: 24, end: 24, step: 1 }], rate: null, placement: "geometry-16", flow: { budgetSec: 90 } },
+    estMin: 15,
+  },
+  {
+    id: "v1-rec-dates",
+    title: "First system as recommended over a synodic period: concentric, 24 rings on 13 dates (flow ON)",
+    feeds: "Limitation 'one date': delivered capacity and latency of the first system on 13 dates spread over 780 days.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    dates: SYNODIC_DATES,
+    sens: { ringSegs: [{ start: 24, end: 24, step: 1 }], rate: null, placement: "current", flow: { budgetSec: 90 } },
+    estMin: 12,
+  },
+  {
+    id: "v2-pair-dates",
+    title: "Pair on the node at 1 Gbps over a synodic period: 13 dates (flow ON)",
+    feeds: "Limitation 'one date': delivered capacity and latency of the pair on 13 dates spread over 780 days.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE },
+    dates: SYNODIC_DATES,
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1000, end: 1000, step: 1 }, placement: "current", flow: { budgetSec: 90 } },
+    estMin: 5,
+  },
+  {
+    id: "v2-pair-clearance-1g",
+    title: "Pair on the node at 1 Gbps, rings kept outside the planets' standoffs ×4 geometries (flow ON)",
+    feeds: "The clearance of the transfer rings. Every other transfer item builds the rings tangent to the planetary orbits. Here the perihelion stays 7 million km outside Earth's orbit and the aphelion 2.3 million km inside Mars's orbit, the standoffs of the station-keeping analysis; the junction then has to bridge that distance.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-side-clearance-x": 7000000, "adapted_eccentric_rings.mars-side-clearance-x": 2300000 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1000, end: 1000, step: 1 }, placement: "geometry-4", flow: { budgetSec: 90 } },
+    estMin: 4,
+  },
+  // The same pair with clearances at 10 and 100 Gbps: with the rings 7 and 2.3 million km from the planetary orbits,
+  // a junction link is long whatever the density of the rings, so the junction has to grow in number of links, or
+  // through intermediate junction rings (sized automatically here, as in every transfer item).
+  ...[[10000, "10g", 6, 90, 1800], [100000, "100g", 30, 180, 3600]].map(([mbps, tag, est, budget, settle]) => ({
+    id: `v2-pair-clearance-${tag}`,
+    title: `Pair on the node at ${mbps / 1000} Gbps, rings kept outside the planets' standoffs ×4 geometries (flow ON)`,
+    feeds: "How the junctions of the pair scale with capacity when the rings stay outside the standoff of each planet (7 and 2.3 million km): fleet, intermediate junction rings and delivered capacity.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-side-clearance-x": 7000000, "adapted_eccentric_rings.mars-side-clearance-x": 2300000 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: mbps, end: mbps, step: 1 }, placement: "geometry-4", flow: { budgetSec: budget } },
+    heavy: mbps > 10000,
+    settleMaxSec: settle,
+    estMin: est,
+  })),
+  // A smaller clearance: one Hill radius of each planet (1.5 million km for Earth, 1.1 for Mars), the distance
+  // inside which the planet's gravity dominates. A transfer-ring satellite passes its junction only briefly,
+  // unlike a satellite of the planetary ring, which stays next to its planet.
+  ...[[1000, "1g", 4, 90, 900, 4], [10000, "10g", 6, 90, 1800, 4], [100000, "100g", 30, 180, 3600, 4]].map(([mbps, tag, est, budget, settle]) => ({
+    id: `v2-pair-hill-${tag}`,
+    title: `Pair on the node at ${mbps / 1000} Gbps, rings one Hill radius from the planetary orbits ×4 geometries (flow ON)`,
+    feeds: "How the junctions of the pair scale with capacity when the rings stay one Hill radius away from the orbit of each planet (1.5 and 1.1 million km): fleet, intermediate junction rings and delivered capacity. Between the tangent rings of the other transfer items and the full standoff of v2-pair-clearance-*.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-side-clearance-x": 1500000, "adapted_eccentric_rings.mars-side-clearance-x": 1100000 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: mbps, end: mbps, step: 1 }, placement: "geometry-4", flow: { budgetSec: budget } },
+    heavy: mbps > 10000,
+    settleMaxSec: settle,
+    estMin: est,
+  })),
+  ...[0, 10, 20].flatMap((deg) => [
+    { key: "conc", family: "Contoured concentric", rings: 22, rate: null, extra: {}, est: 15 },
+    { key: "tran2", family: "Contoured transfer", rings: 2, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, extra: PAIR_NODE, est: 4 },
+    { key: "tran40", family: "Contoured transfer", rings: 40, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, extra: {}, est: 12 },
+  ].map((v) => ({
+    id: `sun${deg}-grid-${v.key}`,
+    title: `Sun exclusion ${deg}°: ${v.key === "conc" ? "concentric, 22 rings" : v.key === "tran2" ? "pair on the node" : "transfer, 40 rings"} at 1 Gbps ×16 geometries (flow ON)`,
+    feeds: "Sensitivity to the Sun exclusion angle. Every link is removed when either of its two satellites sees the other within that angle of the Sun's disc; the baseline is 5°. Radial links look toward the Sun, links along a ring do not.",
+    family: v.family,
+    sliders: { ...BASE, ...v.extra, "simulation.solarExclusionDeg": deg },
+    sens: { ringSegs: [{ start: v.rings, end: v.rings, step: 1 }], rate: v.rate, placement: "geometry-16", flow: { budgetSec: 90 } },
+    estMin: v.est,
+  }))),
+  {
+    id: "v2-pair-100g-grid",
+    title: "Pair on the node at 100 Gbps ×16 geometries (flow ON)",
+    feeds: "The pair between the 10 Gbps already measured and the second system: fleet, junctions and delivered capacity at 100 Gbps.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 100000, end: 100000, step: 1 }, placement: "geometry-16", flow: { budgetSec: 180 } },
+    heavy: true,
+    settleMaxSec: 1800,
+    expectedSats: 95000,
+    estMin: 40,
+  },
+  {
+    id: "v2-rec-pair-1t",
+    title: "Second system as recommended: pair on the node at 1.28 Tbps ×4 geometries (flow ON)",
+    feeds: "The second system of the staged plan: 1 Tbps at a laser factor of 100 is 1.28 Tbps at 128, about 340,000 satellites. Fleet, junctions, delivered capacity and latency.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: "geometry-4", flow: { budgetSec: 600 } },
+    heavy: true,
+    settleMaxSec: 3600,
+    expectedSats: 343000,
+    estMin: 90,
+  },
   // ── Placement figure: does a tuned ring profile keep its gain on other dates?
   //    Uniform placement and the four tuned profiles, same inputs otherwise, on
   //    the thirteen PLACEMENT_DATES. Capacity of the explicit routes (the
