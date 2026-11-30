@@ -20,7 +20,7 @@
 //
 // Pure geometry/graph logic; seeded RNG keeps a given (count, seed) reproducible.
 
-import { extractRootedBackbone, computeBackboneReach, multipathRates } from "./simShipLinks.js?v=5.72";
+import { extractRootedBackbone, computeBackboneReach, multipathRates } from "./simShipLinks.js?v=5.73";
 
 const DEG = Math.PI / 180;
 

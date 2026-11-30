@@ -1,6 +1,6 @@
 // simTopology.js — Topology building logic extracted from SimNetwork.
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.72";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.73";
 
 export class TopologyBuilder {
   constructor(simLinkBudget, simSatellites) {

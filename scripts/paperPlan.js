@@ -1,3 +1,4 @@
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.73";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -124,7 +125,19 @@
 // the ships' orbits). (6) Items may list `dates`: the same build measured at
 // several instants instead of the plan epoch (v1-fleet-conc-1g follows its
 // fleet at one, three, five and seven months after departure).
-export const PLAN_VERSION = 12;
+// v13: (1) Items may carry `curves`: profiles of the adapted-ring curves applied
+// on top of the baseline's default profiles (the reproducibility contract below
+// holds: a curve is either its default or an item's override, listed with the
+// item). (2) ADDED the five fig5-placement-* items: the ring profiles that the
+// optimizer runs of the placement figure tuned at 10, 20, 30 and 40 rings
+// (paperPlanProfiles.js), measured next to uniform placement on thirteen dates.
+// At the time of those runs the optimizer scored a candidate with the relay
+// satellites at one instant (its 4- and 16-geometry modes moved the planets
+// only), so the gain it reported was never measured on another arrangement of
+// the rings. The relay rings turn at different rates: two neighbouring rings
+// shift by one satellite spacing in a few weeks, so each date is a different
+// arrangement.
+export const PLAN_VERSION = 13;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -159,6 +172,17 @@ export const PLAN_VERSION = 12;
 // clock to this instant before every unit of every item and records it in
 // each set's `run` block.
 export const PLAN_EPOCH_ISO = "2027-01-30T12:00:00Z";
+
+// Dates of the fig5-placement-* items (noon UTC, the instant the day's links
+// are evaluated at). The first group brackets 2000-01-01 00:00, the instant the
+// optimizer's 4- and 16-geometry modes held the relay satellites at; the second
+// starts on the plan epoch, where the app clock stood when the optimizer runs
+// were made; the third spreads over the following two years.
+export const PLACEMENT_DATES = [
+  "1999-12-31T12:00:00Z", "2000-01-01T12:00:00Z", "2000-01-04T12:00:00Z", "2000-01-15T12:00:00Z", "2000-03-01T12:00:00Z",
+  "2027-01-30T12:00:00Z", "2027-02-02T12:00:00Z", "2027-02-14T12:00:00Z", "2027-03-30T12:00:00Z",
+  "2027-07-30T12:00:00Z", "2028-01-30T12:00:00Z", "2028-07-30T12:00:00Z", "2029-03-13T12:00:00Z",
+];
 
 // Rows flagged `runner: true` are not slider overrides: they document what the
 // runner itself pins (shown in the plan overview alongside the slider rows).
@@ -585,6 +609,41 @@ export const PAPER_PLAN = [
     },
     estMin: 3,
   },
+  // ── Placement figure: does a tuned ring profile keep its gain on other dates?
+  //    Uniform placement and the four tuned profiles, same inputs otherwise, on
+  //    the thirteen PLACEMENT_DATES. Capacity of the explicit routes (the
+  //    quantity the optimizer worked on), flow solve off.
+  {
+    id: "fig5-placement-uniform-dates",
+    title: "Uniform ring placement at 10, 20, 30 and 40 rings on 13 dates",
+    feeds: "Placement figure and its section: the reference for the four tuned-profile items below. Same builds as fig5-ridge at 10 to 40 rings, measured on thirteen dates instead of the plan epoch alone.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    dates: PLACEMENT_DATES,
+    sens: {
+      ringSegs: [{ start: 10, end: 40, step: 10 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: 15,
+  },
+  ...[10, 20, 30, 40].map((r) => ({
+    id: `fig5-placement-tuned-r${r}-dates`,
+    title: `Tuned ring profile of the ${r}-ring optimizer run on 13 dates`,
+    feeds: "Placement figure and its section: the gain of optimized over uniform placement, read on dates the optimizer never saw. The two curves it moved (ring spacing and apsidal orientation, paperPlanProfiles.js) replace the default profiles; everything else is the baseline.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    curves: TUNED_PROFILES[r],
+    dates: PLACEMENT_DATES,
+    sens: {
+      ringSegs: [{ start: r, end: r, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: Math.max(2, Math.round(r * r / 100)),
+  })),
   {
     id: "fig14-coverage",
     title: "Coverage Monte-Carlo (probe field)",
