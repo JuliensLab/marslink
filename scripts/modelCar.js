@@ -1,8 +1,8 @@
 // carModel.js
 
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js?v=5.80";
-import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js?v=5.80";
-import { RGBELoader } from "three/addons/loaders/RGBELoader.js?v=5.80";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js?v=5.81";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js?v=5.81";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js?v=5.81";
 
 // Function to load and create a car model. `scaleFactor` may be a number OR a getter
 // () => number, read when the (async) model finishes loading — so the roadster picks up

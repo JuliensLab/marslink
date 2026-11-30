@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.80";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.81";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -205,7 +205,23 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.80";
 // junction rings off to measure the direct junction. v2-rec-pair-1t stays in
 // the plan as a record: it does not settle, its junctions being above their
 // ceiling (readings in v17/v2-rec-pair-1t-live-capture.json).
-export const PLAN_VERSION = 19;
+// v20 (2026-11-30): THE TRANSFER RINGS AS DESIGNED. Julien: the rings lie in
+// Mars's plane exactly (no junction ring at Mars; the plane step is taken at
+// Earth, where a junction ring is smaller) and keep a distance from the
+// planetary rings. Every transfer item so far ran at the family defaults
+// instead: inclination 50% (each ring at the inclination of its semi-major
+// axis) and clearance 0 (tangent). The `design-*` items measure the design as
+// intended, to compare with the paper's rows: the pair at 1 and 10 Gbps in
+// Mars's plane, tangent and with the clearance, the 40-ring fan at 10 Gbps in
+// Mars's plane, tangent and with the clearance, and the pair at 100 Gbps with
+// the clearance and the junction rings off (a check of the junction law at a
+// third distance). THE CLEARANCE is the one the propulsion sets (Julien,
+// 2026-11-30): a passing satellite balances the planet's pull with its
+// thruster, so the closest distance is sqrt(GM m / F) = 2.17 million km at
+// Earth and 0.71 million km at Mars for one 170 mN thruster on 2 t.
+// Also in this version: the nearest-partner search of the junction links no
+// longer skips one satellite (simTopology.js, commit a77352a).
+export const PLAN_VERSION = 20;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -841,6 +857,40 @@ export const PAPER_PLAN = [
     sens: { ringSegs: [{ start: v.rings, end: v.rings, step: 1 }], rate: v.rate, placement: "geometry-16", flow: { budgetSec: 90 } },
     estMin: v.est,
   }))),
+  // ── v20: the design as intended. Inclination 100 % = Mars's plane exactly; THRUST clearance = 2.17 million km
+  //    at Earth and 0.71 million km at Mars (one 170 mN thruster on 2 t balances the planet's pull there).
+  ...[[1000, "1g", 4, 90, 900], [10000, "10g", 6, 90, 1800], [100000, "100g", 12, 180, 1800]].flatMap(([mbps, tag, est, budget, settle]) => [
+    { key: "tangent", extra: {}, what: "tangent rings" },
+    { key: "thrust", extra: { "adapted_eccentric_rings.earth-side-clearance-x": 2170000, "adapted_eccentric_rings.mars-side-clearance-x": 710000 }, what: "rings at the distance the propulsion sets (2.17 and 0.71 million km)" },
+    // at 100 Gbps the junction with the Earth ring is above its ceiling at that distance: junction rings off, one geometry, to read what it passes
+    { key: "thrust-direct", extra: { "adapted_eccentric_rings.earth-side-clearance-x": 2170000, "adapted_eccentric_rings.mars-side-clearance-x": 710000,
+      "adapted_eccentric_rings.junction-ring-mode": "manual", "adapted_eccentric_rings.junction-ring-count": 0, "adapted_eccentric_rings.junction-ring-count-mars": 0 }, what: "rings at the distance the propulsion sets, junction rings off" },
+  ].filter((v) => (mbps === 100000) === (v.key === "thrust-direct")).map((v) => ({
+    id: `design-pair-${v.key}-${tag}`,
+    title: `Pair on the node in Mars's plane at ${mbps / 1000} Gbps, ${v.what} ×4 geometries (flow ON)`,
+    feeds: "The pair as designed: rings in Mars's plane (inclination 100 %), with or without a clearance. To compare with the pair of the paper, measured at inclination 50 % and tangent.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100, ...v.extra },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: mbps, end: mbps, step: 1 }, placement: v.key === "thrust-direct" ? { cells: [{ e: 90, m: 90 }] } : "geometry-4", flow: { budgetSec: budget } },
+    heavy: mbps > 10000,
+    settleMaxSec: settle,
+    estMin: est,
+  }))),
+  ...[
+    { key: "tangent", extra: {} },
+    { key: "thrust", extra: { "adapted_eccentric_rings.earth-side-clearance-x": 2170000, "adapted_eccentric_rings.mars-side-clearance-x": 710000 } },
+  ].map((v) => ({
+    id: `design-fan40-${v.key}-10g`,
+    title: `Transfer, 40 rings in Mars's plane at 10 Gbps, ${v.key === "thrust" ? "at the distance the propulsion sets" : "tangent"} (flow ON)`,
+    feeds: "The 40-ring fan as designed (Mars's plane), to compare with the 40-ring row of table1-transfer-10g (inclination 50 %, tangent: 78,582 satellites).",
+    family: "Contoured transfer",
+    sliders: { ...BASE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100, ...v.extra },
+    sens: { ringSegs: [{ start: 40, end: 40, step: 1 }], rate: { mode: "total", start: 10000, end: 10000, step: 1 }, placement: "current", flow: { budgetSec: 180 } },
+    heavy: true,
+    settleMaxSec: 3600,
+    expectedSats: 80000,
+    estMin: 10,
+  })),
   {
     id: "v2-pair-hill-100g-direct",
     title: "Pair on the node at 100 Gbps, rings one Hill radius from the planetary orbits, junction rings off, one geometry (flow ON)",
