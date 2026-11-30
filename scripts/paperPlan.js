@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.75";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.76";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -163,7 +163,14 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.75";
 // others spread evenly). REMOVED b4-pair-at-node-1g, which the changed
 // fig13-grid-tran replaces. The fig1-systems-* snapshots move Earth next to the
 // new junction (Earth angle 76°: longitude 46°).
-export const PLAN_VERSION = 15;
+// v16: ADDED v1-fleet-conc-windows and v2-fleet-pair-windows: the fleet block
+// three months after each of the five Earth→Mars departure windows from 2026
+// to 2035. The rings of the pair are transfer orbits: a fleet that leaves
+// Earth near the node of the two planes flies along one of them (the window of
+// October 2026 does, 13° from the node), a fleet that leaves elsewhere does
+// not. One window says little about the pair; five give the spread. The
+// concentric item is the reference: rings all around the Sun.
+export const PLAN_VERSION = 16;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -204,6 +211,14 @@ export const PLAN_EPOCH_ISO = "2027-01-30T12:00:00Z";
 // optimizer's 4- and 16-geometry modes held the relay satellites at; the second
 // starts on the plan epoch, where the app clock stood when the optimizer runs
 // were made; the third spreads over the following two years.
+// Three months after each Earth→Mars departure window from 2026 to 2035
+// (departures on 2026-10-30, 2028-12-13, 2031-02-15, 2033-05-02 and
+// 2035-06-26, as the simulator finds them). Earth then leaves from
+// longitudes about 13°, 31°, 84°, 8° and 44° away from the node line.
+export const FLEET_WINDOW_DATES = [
+  "2027-01-30T12:00:00Z", "2029-03-13T12:00:00Z", "2031-05-15T12:00:00Z", "2033-08-02T12:00:00Z", "2035-09-26T12:00:00Z",
+];
+
 export const PLACEMENT_DATES = [
   "1999-12-31T12:00:00Z", "2000-01-01T12:00:00Z", "2000-01-04T12:00:00Z", "2000-01-15T12:00:00Z", "2000-03-01T12:00:00Z",
   "2027-01-30T12:00:00Z", "2027-02-02T12:00:00Z", "2027-02-14T12:00:00Z", "2027-03-30T12:00:00Z",
@@ -730,6 +745,39 @@ export const PAPER_PLAN = [
     },
     estMin: Math.max(2, Math.round(r * r / 100)),
   })),
+  // ── A fleet in transit over five departure windows (v16).
+  {
+    id: "v1-fleet-conc-windows",
+    title: "V1 fleet service over five departure windows — concentric R22 (≈1 Gbps)",
+    feeds: "Staged-plan section and the fleet table: the first system serving fleets of 200 and of 1,000 spacecraft three months after each of five departure windows (2026 to 2035). Reference for v2-fleet-pair-windows.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    fleet: { ships: [200, 1000], terminals: [1, 3] },
+    dates: FLEET_WINDOW_DATES,
+    sens: {
+      ringSegs: [{ start: 22, end: 22, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: 3,
+  },
+  {
+    id: "v2-fleet-pair-windows",
+    title: "Pair on the node at 10 Gbps: fleet service over five departure windows",
+    feeds: "Staged-plan section and the fleet table: what the pair offers a fleet depends on where Earth is at departure, because its rings are transfer orbits. Fleets of 200 and of 1,000 spacecraft three months after each of five departure windows (2026 to 2035).",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE },
+    fleet: { ships: [200, 1000], terminals: [1, 3] },
+    dates: FLEET_WINDOW_DATES,
+    sens: {
+      ringSegs: [{ start: 2, end: 2, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "current",
+      flow: false,
+    },
+    estMin: 5,
+  },
   {
     id: "fig14-coverage",
     title: "Coverage Monte-Carlo (probe field)",
