@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.77";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.78";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -187,7 +187,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.77";
 // v2-pair-dates, 13 dates spread over one synodic period, flow solve on.
 // (6) The fig1-systems-* snapshots are taken with the flow solve on, so that a
 // solver outside the simulator can be checked against them.
-export const PLAN_VERSION = 17;
+// v18 (2026-11-30): two items changed after the first results of v17. (1) The
+// pair at 100 Gbps with a clearance of one Hill radius needs one intermediate
+// junction ring; v2-pair-100g-grid now measures the tangent pair at the same
+// capacity on ONE geometry (it was 16), to tell whether that ring comes from
+// the clearance. (2) v2-rec-pair-1t could not work as written: a link is
+// capped at the terminal line rate, 100 Gbps by default, and the second system
+// asks 320 Gbps of each in-ring link. The item now sets the line rate to the
+// 10 Tbps of the cost model (100 channels of 100 Gbps), keeps the rings one
+// Hill radius from the planetary orbits, and runs on one geometry.
+export const PLAN_VERSION = 18;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -825,26 +834,26 @@ export const PAPER_PLAN = [
   }))),
   {
     id: "v2-pair-100g-grid",
-    title: "Pair on the node at 100 Gbps ×16 geometries (flow ON)",
-    feeds: "The pair between the 10 Gbps already measured and the second system: fleet, junctions and delivered capacity at 100 Gbps.",
+    title: "Pair on the node at 100 Gbps, tangent rings, one geometry (flow ON)",
+    feeds: "The tangent pair at 100 Gbps, to compare with v2-pair-hill-100g: does the intermediate junction ring found there come from the clearance?",
     family: "Contoured transfer",
     sliders: { ...BASE, ...PAIR_NODE },
-    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 100000, end: 100000, step: 1 }, placement: "geometry-16", flow: { budgetSec: 180 } },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 100000, end: 100000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: { budgetSec: 180 } },
     heavy: true,
     settleMaxSec: 1800,
     expectedSats: 95000,
-    estMin: 40,
+    estMin: 10,
   },
   {
     id: "v2-rec-pair-1t",
-    title: "Second system as recommended: pair on the node at 1.28 Tbps ×4 geometries (flow ON)",
-    feeds: "The second system of the staged plan: 1 Tbps at a laser factor of 100 is 1.28 Tbps at 128, about 340,000 satellites. Fleet, junctions, delivered capacity and latency.",
+    title: "Second system as recommended: pair on the node at 1.28 Tbps, line rate 10 Tbps, Hill clearance, one geometry (flow ON)",
+    feeds: "The second system of the staged plan: 1 Tbps at a laser factor of 100 is 1.28 Tbps at 128, about 340,000 satellites before any junction ring. Fleet, junctions, delivered capacity and latency.",
     family: "Contoured transfer",
-    sliders: { ...BASE, ...PAIR_NODE },
-    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: "geometry-4", flow: { budgetSec: 600 } },
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-side-clearance-x": 1500000, "adapted_eccentric_rings.mars-side-clearance-x": 1100000, "laser_technology.terminal-line-rate-gbps": 4 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: { budgetSec: 1500 } },
     heavy: true,
-    settleMaxSec: 3600,
-    expectedSats: 343000,
+    settleMaxSec: 7200,
+    expectedSats: 390000,
     estMin: 90,
   },
   // ── Placement figure: does a tuned ring profile keep its gain on other dates?
