@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.74";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.75";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -146,7 +146,24 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.74";
 // placed next to the junction of a ring of the transfer pair with the Earth ring.
 // (4) ADDED b4-pair-at-node-1g: the pair built with its apsidal line on the node
 // of the two orbital planes (the other transfer items use the default direction).
-export const PLAN_VERSION = 14;
+// v15: THE PAIR OF TRANSFER RINGS IS BUILT ON THE NODE. The paper describes the
+// pair with its apsidal lines on the line where the two orbital planes cross
+// (longitude 49.6°), where each ring meets one planetary ring in its own plane.
+// Up to v14 every transfer item used the family's default apsidal direction
+// (longitude 0°), so the pair that was measured sat about 50° from that line.
+// The 2-ring items now carry PAIR_NODE (apsidal direction 50°, the slider's
+// step being 1°): fig13-grid-tran, b3-grid-tran-10g, fig14-probes-tran2 and
+// fig1-systems-tran2 are changed in place, and two items are ADDED for the pair
+// rows of the items that sweep several ring counts: fig9-transfer-pair (the
+// 2-ring series of fig9-transfer) and table1-pair-10g (the 2-ring row of
+// table1-transfer-10g, with its fleet block). The 2-ring rows of fig9-transfer
+// and table1-transfer-10g stay as measured, on the default direction; the
+// paper's tables and figures take the pair from the two new items. Single
+// rings and fans keep the default direction (first ring at longitude 0°, the
+// others spread evenly). REMOVED b4-pair-at-node-1g, which the changed
+// fig13-grid-tran replaces. The fig1-systems-* snapshots move Earth next to the
+// new junction (Earth angle 76°: longitude 46°).
+export const PLAN_VERSION = 15;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -224,6 +241,11 @@ export const BASE_DOC = [
     why: "Junction rings grow empirically until each ring's two-route demand is met (§10)." },
 ];
 const BASE = Object.fromEntries(BASE_DOC.filter((d) => !d.runner).map((d) => [d.key, d.value]));
+
+// The pair of transfer rings on the node of the two orbital planes: apsidal
+// line of the first ring at longitude 50° (the node is at 49.6°; the slider
+// steps by 1°), the second ring 180° from it. See the v15 note above.
+const PAIR_NODE = { "adapted_eccentric_rings.argument-of-perihelion": 50 };
 
 // Everything NOT listed in BASE_DOC or an item's own overrides is pinned to its
 // slidersData default by the runner — the documented design choice.
@@ -356,10 +378,10 @@ export const PAPER_PLAN = [
   },
   {
     id: "fig13-grid-tran",
-    title: "Transfer 2-ring geometry grid ×16 @ 1 Gbps (flow ON)",
-    feeds: "Fig 13 transfer half + §13 G2 + deck slide 20 — measured 2026-07-31: routed 1.005 Gbps invariant, flow 93–100%, 9,601 sats",
+    title: "Transfer 2-ring geometry grid ×16 @ 1 Gbps, pair on the node (flow ON)",
+    feeds: "Geometry figure, transfer pair + the table of the three systems at 1 Gbps. Pair on the node of the two planes since v15 (before: default direction, 9,601 satellites, routed 1.005 Gbps, flow 93–100%).",
     family: "Contoured transfer",
-    sliders: { ...BASE },
+    sliders: { ...BASE, ...PAIR_NODE },
     sens: {
       ringSegs: [{ start: 2, end: 2, step: 1 }],
       rate: { mode: "total", start: 1000, end: 1000, step: 1 },
@@ -384,10 +406,10 @@ export const PAPER_PLAN = [
   },
   {
     id: "b3-grid-tran-10g",
-    title: "Transfer 2-ring geometry grid ×16 @ 10 Gbps (flow ON)",
+    title: "Transfer 2-ring geometry grid ×16 @ 10 Gbps, pair on the node (flow ON)",
     feeds: "§13 rotated-geometry junction saturation: the worst-cell delivered fraction is DEMAND-dependent (84.5% in the M0 cells @10 Gbps vs 93% @1 Gbps) — a per-family finding, kept OUT of the matched head-to-head trio",
     family: "Contoured transfer",
-    sliders: { ...BASE },
+    sliders: { ...BASE, ...PAIR_NODE },
     sens: {
       ringSegs: [{ start: 2, end: 2, step: 1 }],
       rate: { mode: "total", start: 10000, end: 10000, step: 1 },
@@ -491,10 +513,10 @@ export const PAPER_PLAN = [
   //    (500 probes, seed 1 — same cloud for all three scenarios and all cells).
   {
     id: "fig14-probes-tran2",
-    title: "Coverage probes ×16 geom — transfer 2 rings @ 10 Gbps",
+    title: "Coverage probes ×16 geom — transfer 2 rings @ 10 Gbps, pair on the node",
     feeds: "Fig 14 / Table 1 ship columns / §13 G3 — probe capacity+latency distributions per geometry cell",
     family: "Contoured transfer",
-    sliders: { ...BASE },
+    sliders: { ...BASE, ...PAIR_NODE },
     probes: { count: 500, seed: 1 },
     sens: {
       ringSegs: [{ start: 2, end: 2, step: 1 }],
@@ -618,45 +640,57 @@ export const PAPER_PLAN = [
     },
     estMin: 3,
   },
-  // ── Check of the pair's orientation. The transfer items above build the pair
-  //    with the family's default apsidal direction (longitude 0°), about 50°
-  //    from the line where the two orbital planes cross (longitude 49.6°). This
-  //    item builds it on that line, on four geometries, to compare with the
-  //    same four cells of fig13-grid-tran (E90 × M0/90/180/270).
+  // ── The pair on the node, for the items that sweep several ring counts (v15).
   {
-    id: "b4-pair-at-node-1g",
-    title: "Transfer 2 rings @ 1 Gbps, apsidal line on the node of the two planes ×4 geometries (flow ON)",
-    feeds: "The description of the pair in the layout section and in the staged plan (rings anchored where the two orbital planes cross): fleet, delivered capacity and latency of a pair built that way, next to the pair measured everywhere else in the plan.",
+    id: "fig9-transfer-pair",
+    title: "Transfer S² series for the pair on the node (2 rings × in-ring rate)",
+    feeds: "Transfer scaling figure, 2-ring series, and the constant of the law at two rings. Same rates as fig9-transfer, whose own 2-ring series is on the default direction.",
     family: "Contoured transfer",
-    sliders: { ...BASE, "adapted_eccentric_rings.argument-of-perihelion": 50 },
+    sliders: { ...BASE, ...PAIR_NODE },
     sens: {
       ringSegs: [{ start: 2, end: 2, step: 1 }],
-      rate: { mode: "total", start: 1000, end: 1000, step: 1 },
-      placement: "geometry-4",
-      flow: { budgetSec: 90 },
+      rate: { mode: "inring", start: 500, end: 4000, step: 875 },
+      placement: "current",
+      flow: false,
+    },
+    estMin: 4,
+  },
+  {
+    id: "table1-pair-10g",
+    title: "Pair on the node at 10 Gbps total (flow ON), with the fleet block",
+    feeds: "Table of the systems sized for 10 Gbps, row of the pair; table of the fleet in transit, row of the pair. Same inputs as the 2-ring row of table1-transfer-10g, which is on the default direction.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE },
+    fleet: { ships: [200, 1000], terminals: [1, 3] },
+    sens: {
+      ringSegs: [{ start: 2, end: 2, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "current",
+      flow: { budgetSec: 120 },
     },
     estMin: 3,
   },
   // ── Opening figure: the three systems of the 1 Gbps comparison, drawn from a
   //    snapshot of each (positions and links). Same builds as the fig13 grids;
   //    one geometry cell, chosen so that Earth sits next to the place where a
-  //    ring of the transfer pair meets the Earth ring (longitudes 4° to 10°; the
-  //    placement reference is 330°, hence an Earth angle of 43°: Earth at 13°).
+  //    ring of the transfer pair meets the Earth ring (the node of the two
+  //    planes, longitude 49.7°; the placement reference is 330°, hence an Earth
+  //    angle of 76°: Earth at longitude 46°).
   ...[
     { key: "conc", family: "Contoured concentric", rings: 22, rate: null, what: "concentric, 22 rings" },
-    { key: "tran2", family: "Contoured transfer", rings: 2, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, what: "transfer, 2 rings" },
+    { key: "tran2", family: "Contoured transfer", rings: 2, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, what: "transfer, 2 rings on the node", extra: PAIR_NODE },
     { key: "tran40", family: "Contoured transfer", rings: 40, rate: { mode: "total", start: 1000, end: 1000, step: 1 }, what: "transfer, 40 rings" },
   ].map((v) => ({
     id: `fig1-systems-${v.key}`,
     title: `Opening figure: ${v.what} at 1 Gbps, positions and links`,
     feeds: "Opening figure of the paper (the three systems side by side, whole view and detail next to Earth). The row keeps the position of every satellite and every link.",
     family: v.family,
-    sliders: { ...BASE },
+    sliders: { ...BASE, ...(v.extra || {}) },
     snapshot: true,
     sens: {
       ringSegs: [{ start: v.rings, end: v.rings, step: 1 }],
       rate: v.rate,
-      placement: { cells: [{ e: 43, m: 215 }] },
+      placement: { cells: [{ e: 76, m: 215 }] },
       flow: false,
     },
     estMin: 1,
