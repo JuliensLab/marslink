@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.79";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.80";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET

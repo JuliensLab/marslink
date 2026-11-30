@@ -1,6 +1,6 @@
 // simTopology.js — Topology building logic extracted from SimNetwork.
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.79";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.80";
 
 export class TopologyBuilder {
   constructor(simLinkBudget, simSatellites) {
@@ -1964,7 +1964,13 @@ export class TopologyBuilder {
         const dlt = (a) => { const d = Math.abs(a - ang) % 360; return d > 180 ? 360 - d : d; };
         for (let step = 0; step < N; step++) {
           const up = (lo + step) % N, dn = (lo - 1 - step + N) % N; let stop = true;
-          for (const i of step === 0 ? [up] : [up, dn]) {
+          // Both neighbours of the insertion point are examined from the first step on. Until
+          // 2026-11-30 step 0 looked at `up` only and `dn` started at lo-2, so the satellite just
+          // behind the insertion point (lo-1) was never a candidate: where the true nearest lay
+          // just behind, two relay sats could pick the same partner and one of them got no
+          // junction link (a junction near its capacity then fell short: 45 of 50 Gbps on one
+          // junction of the pair at 100 Gbps with a clearance).
+          for (const i of up === dn ? [up] : [up, dn]) {
             if (dlt(angles[i]) <= WIN) {
               stop = false; const c = sorted[i]; const cp = positions[c.name];
               if (cp && !this.isSolarBlinded(rPos, cp)) { const d = this.calculateDistanceAU(rPos, cp); if (d < bestD) { bestD = d; best = c; } }

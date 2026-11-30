@@ -1,6 +1,6 @@
 // simSolarSystem.js
 
-import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.79";
+import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.80";
 
 export class SimSolarSystem {
   constructor() {

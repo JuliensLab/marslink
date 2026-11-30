@@ -16,7 +16,7 @@
 // gravity well), and returns; satellites do the second burn electrically,
 // tankers refill the mission propellant in LEO.
 
-import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.79";
+import { calculateHohmannDeltaV_km_s } from "./simDeltaV.js?v=5.80";
 
 export const DEFAULTS = {
   // Decade ladder; ×1 = Starlink-class hardware as-is. Measurements behind the

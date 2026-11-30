@@ -1,6 +1,6 @@
 // simLinkBudget.js
 
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.79";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.80";
 
 export class SimLinkBudget {
   constructor() {

@@ -1,25 +1,25 @@
 // simMain.js
 
-import { SimUi } from "./simUi.js?v=5.79";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.79";
-import { SimTime } from "./simTime.js?v=5.79";
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.79";
-import { SimSatellites } from "./simSatellites.js?v=5.79";
-import { SimDeployment } from "./simDeployment.js?v=5.79";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.79";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.79";
-import { SimNetwork } from "./simNetwork.js?v=5.79";
+import { SimUi } from "./simUi.js?v=5.80";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.80";
+import { SimTime } from "./simTime.js?v=5.80";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.80";
+import { SimSatellites } from "./simSatellites.js?v=5.80";
+import { SimDeployment } from "./simDeployment.js?v=5.80";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.80";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.80";
+import { SimNetwork } from "./simNetwork.js?v=5.80";
 // Import both SimDisplay implementations with unique names
-import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.79";
-import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.79";
-import { generateReport } from "./reportGenerator.js?v=5.79";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.79";
-import { minOf, maxOf } from "./simMath.js?v=5.79";
-import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.79";
-import { SimFlightController } from "./simFlightController.js?v=5.79";
-import { SimProbeController } from "./simProbeController.js?v=5.79";
-import { findDepartureWindows } from "./simTransfer.js?v=5.79";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.79";
+import { SimDisplay as SimDisplay2D } from "./simDisplay-2d.js?v=5.80";
+import { SimDisplay as SimDisplay3D } from "./simDisplay-3d.js?v=5.80";
+import { generateReport } from "./reportGenerator.js?v=5.80";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.80";
+import { minOf, maxOf } from "./simMath.js?v=5.80";
+import { routeFlowUtilization, subnetworkUse, subnetUseLines } from "./simMaxFlow.js?v=5.80";
+import { SimFlightController } from "./simFlightController.js?v=5.80";
+import { SimProbeController } from "./simProbeController.js?v=5.80";
+import { findDepartureWindows } from "./simTransfer.js?v=5.80";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.80";
 
 // Display work is skipped while nobody can see the view. A measurement runner
 // left in a hidden window still ticks the update loop (from a clock worker, see
@@ -2359,7 +2359,7 @@ export class SimMain {
    * reply makes handleWorkerMessage post the current build.
    */
   _spawnWorker() {
-    const worker = new Worker(new URL("./simWorker.js?v=5.79", import.meta.url), { type: "module" });
+    const worker = new Worker(new URL("./simWorker.js?v=5.80", import.meta.url), { type: "module" });
     // A terminated worker can still have messages queued on this side.
     worker.onmessage = (event) => { if (worker === this.simWorker) this.handleWorkerMessage(event); };
     worker.onerror = (event) => console.error("[Marslink] Worker error:", event.message);
