@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.84";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.85";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -249,7 +249,15 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.84";
 // date. Why can't we measure on several dates?" The builds of the fit of the
 // concentric law (20 to 70 rings, flow solve on) on four other dates of the
 // synodic period.
-export const PLAN_VERSION = 23;
+// v24 (2026-12-01): fleet-transit-snapshots. Julien: "I want to see a
+// distribution of the capacity and latency for individual ships once their
+// network is established, over the course of a mars trip (take 10 snapshots
+// over the course for example)". The first system with fleets of 200 and of
+// 1,000 spacecraft at ten moments of the transit, every 22 days after the
+// window of 30 October 2026. A fleet item may set `fleet.sample`: the number of
+// spacecraft on which the rate of one spacecraft transmitting alone, through
+// the links of the others, is measured (12 by default).
+export const PLAN_VERSION = 24;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -308,6 +316,12 @@ export const SYNODIC_DATES = [
 // Four dates of SYNODIC_DATES, a quarter of a synodic period apart, on which the
 // concentric sizing law is measured again (the plan epoch is the fifth).
 export const LAW_DATES = ["2027-08-13T12:00:00Z", "2028-02-24T12:00:00Z", "2028-09-06T12:00:00Z", "2029-03-20T12:00:00Z"];
+
+// Ten moments of a transit that leaves in the window of 30 October 2026: every 22 days, from day 22 to day 220.
+export const TRANSIT_DATES = [
+  "2026-11-21T12:00:00Z", "2026-12-13T12:00:00Z", "2027-01-04T12:00:00Z", "2027-01-26T12:00:00Z", "2027-02-17T12:00:00Z",
+  "2027-03-11T12:00:00Z", "2027-04-02T12:00:00Z", "2027-04-24T12:00:00Z", "2027-05-16T12:00:00Z", "2027-06-07T12:00:00Z",
+];
 
 export const PLACEMENT_DATES = [
   "1999-12-31T12:00:00Z", "2000-01-01T12:00:00Z", "2000-01-04T12:00:00Z", "2000-01-15T12:00:00Z", "2000-03-01T12:00:00Z",
@@ -440,6 +454,23 @@ export const PAPER_PLAN = [
     heavy: true,
     settleMaxSec: 1800,
     estMin: 100,
+  },
+  {
+    id: "fleet-transit-snapshots",
+    title: "A fleet along its transit on the first system: ten snapshots, rate and latency of the individual spacecraft (200 and 1,000 spacecraft)",
+    feeds: "Figure of the fleet along its trip: at ten moments of the transit, the spread over the spacecraft of the rate of their own link, of the rate of one spacecraft transmitting alone through the links of the others, and of the latency to Earth and to Mars; and the rate of the whole fleet.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    fleet: { ships: [200, 1000], terminals: [1, 3], picture: true, sample: 200 },
+    snapshot: true,
+    dates: TRANSIT_DATES,
+    sens: {
+      ringSegs: [{ start: 22, end: 22, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: 30,
   },
   {
     id: "fig-fleet-picture",
