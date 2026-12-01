@@ -17,8 +17,8 @@
 // "Connected to both Earth and Mars" is read directly from the possibleLinks
 // graph (the physical/feasible backbone), independent of the max-flow solve.
 
-import { shipPositionAt } from "./simTransfer.js?v=5.86";
-import { allocateShipNetwork, accessChain } from "./simShipNetwork.js?v=5.86";
+import { shipPositionAt } from "./simTransfer.js?v=5.87";
+import { allocateShipNetwork, accessChain } from "./simShipNetwork.js?v=5.87";
 
 // ---------------------------------------------------------------------------
 // Connectivity helper
@@ -249,7 +249,11 @@ export function multipathRates(possibleLinks, requests, isSinkId) {
   for (let i = 0; i < V; i++) if (isSinkId(ids[i])) isSink[i] = 1;
   const level = new Int32Array(V), stamp = new Int32Array(V), it = new Int32Array(V), queue = new Int32Array(V);
   const nodeStack = new Int32Array(V + 1), arcStack = new Int32Array(V + 1);
+  // Arcs whose capacity a request changed, each listed once (mark = request that listed it): on a system of several
+  // hundred thousand satellites one route is tens of thousands of hops long and a fleet uses a thousand of them, so a
+  // list with one entry per hop of every route would hold a hundred million entries.
   const touched = [];
+  const mark = new Int32Array(2 * E);
   const EPS = 1e-12;
   let epoch = 0;
   for (let r = 0; r < requests.length; r++) {
@@ -300,7 +304,7 @@ export function multipathRates(possibleLinks, requests, isSinkId) {
         for (let i = 0; i < top; i++) if (cap[arcStack[i]] < f) f = cap[arcStack[i]];
         for (let i = 0; i < top; i++) {
           const a = arcStack[i];
-          touched.push(a);
+          if (mark[a] !== r + 1) { mark[a] = r + 1; touched.push(a); }
           cap[a] -= f; cap[a ^ 1] += f;
         }
         flow += f; pushed = true;

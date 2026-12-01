@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.86";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.87";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -257,7 +257,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.86";
 // window of 30 October 2026. A fleet item may set `fleet.sample`: the number of
 // spacecraft on which the rate of one spacecraft transmitting alone, through
 // the links of the others, is measured (12 by default).
-export const PLAN_VERSION = 24;
+// v25 (2026-12-01): the same trip on the second system. Julien, on the figure
+// of v24: "why don't we have any spacecraft with more than 1Mbps? Perhaps we
+// need to do this with the second system". The first system carries 1 Gbps in
+// all, so 1,000 spacecraft cannot average more than 1 Mbps each. Two items:
+// v2-fleet-transit-snapshots, the second system as chosen (0.5 million km from
+// the Earth ring, no junction ring, 1.28 Tbps at a laser factor of 128, about
+// 339,000 satellites) on the real dates of the trip, and
+// v2-fleet-transit-10g, the same rings built for 10 Gbps, a ten-minute check of
+// the same measurement before the long run.
+export const PLAN_VERSION = 25;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -472,6 +481,35 @@ export const PAPER_PLAN = [
       flow: false,
     },
     estMin: 30,
+  },
+  {
+    id: "v2-fleet-transit-10g",
+    title: "A fleet along its transit on the rings of the second system built for 10 Gbps: ten snapshots (200 and 1,000 spacecraft)",
+    feeds: "Check of v2-fleet-transit-snapshots at a scale that runs in ten minutes: the pair of transfer rings of the second system (Mars's plane, 0.5 and 0.71 million km) sized for 10 Gbps. The distance from a spacecraft to the rings is the same as at full scale; the satellites along the rings are fewer and the network carries 10 Gbps.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100,
+      "adapted_eccentric_rings.earth-side-clearance-x": 500000, "adapted_eccentric_rings.mars-side-clearance-x": 710000,
+      "adapted_eccentric_rings.junction-ring-mode": "manual", "adapted_eccentric_rings.junction-ring-count": 0, "adapted_eccentric_rings.junction-ring-count-mars": 0 },
+    fleet: { ships: [200, 1000], terminals: [1, 3], sample: 30 },
+    dates: TRANSIT_DATES,
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 10000, end: 10000, step: 1 }, placement: "current", flow: false },
+    estMin: 12,
+  },
+  {
+    id: "v2-fleet-transit-snapshots",
+    title: "A fleet along its transit on the second system at full scale (1.28 Tbps, about 339,000 satellites): ten snapshots (200 and 1,000 spacecraft)",
+    feeds: "Figure of the fleet along its trip on the second system: the system of v2-design-pair-1t-direct (Mars's plane, 0.5 million km from the Earth ring, no junction ring, line rate 10 Tbps) on the ten real dates of the transit that leaves in the window of 30 October 2026, with the rate of every spacecraft's own link, the rate of one spacecraft transmitting alone through the links of the others (30 spacecraft per date), the latency to Earth and to Mars, and the rate of the whole fleet.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100,
+      "adapted_eccentric_rings.earth-side-clearance-x": 500000, "adapted_eccentric_rings.mars-side-clearance-x": 710000, "laser_technology.terminal-line-rate-gbps": 4,
+      "adapted_eccentric_rings.junction-ring-mode": "manual", "adapted_eccentric_rings.junction-ring-count": 0, "adapted_eccentric_rings.junction-ring-count-mars": 0 },
+    fleet: { ships: [200, 1000], terminals: [1, 3], sample: 30 },
+    dates: TRANSIT_DATES,
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: "current", flow: false },
+    heavy: true,
+    settleMaxSec: 7200,
+    expectedSats: 345000,
+    estMin: 600,
   },
   {
     id: "fig-fleet-picture",
