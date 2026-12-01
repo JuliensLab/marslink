@@ -1,6 +1,6 @@
 // reportGenerator.js
 
-import { printTree, SimMissionValidator } from "./simMissionValidator.js?v=5.85";
+import { printTree, SimMissionValidator } from "./simMissionValidator.js?v=5.86";
 import {
   createLaunchSchedule,
   renderOrbitChartSVG,
@@ -9,9 +9,9 @@ import {
   getLambertDebugEntry,
   computeHohmannDebug,
   computeHohmannRefined,
-} from "./hohmannTransfer.js?v=5.85";
-import { openLoginPopup } from "./auth.js?v=5.85";
-import { planLaunches, aggregateRingFromFlights } from "./launchPlanner.js?v=5.85";
+} from "./hohmannTransfer.js?v=5.86";
+import { openLoginPopup } from "./auth.js?v=5.86";
+import { planLaunches, aggregateRingFromFlights } from "./launchPlanner.js?v=5.86";
 
 // Per-ring flight list stashed by generateReport so the flight slider can
 // re-render charts without recomputing the whole schedule.

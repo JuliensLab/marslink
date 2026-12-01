@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.85";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.86";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -461,8 +461,9 @@ export const PAPER_PLAN = [
     feeds: "Figure of the fleet along its trip: at ten moments of the transit, the spread over the spacecraft of the rate of their own link, of the rate of one spacecraft transmitting alone through the links of the others, and of the latency to Earth and to Mars; and the rate of the whole fleet.",
     family: "Contoured concentric",
     sliders: { ...BASE },
-    fleet: { ships: [200, 1000], terminals: [1, 3], picture: true, sample: 200 },
-    snapshot: true,
+    // 30 spacecraft per snapshot for the rate of one spacecraft alone: each is a maximum flow through the links of the
+    // whole fleet, and 200 of them kept the page busy for more than half an hour on the first snapshot.
+    fleet: { ships: [200, 1000], terminals: [1, 3], sample: 30 },
     dates: TRANSIT_DATES,
     sens: {
       ringSegs: [{ start: 22, end: 22, step: 1 }],
