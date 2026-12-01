@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.81";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.82";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -221,7 +221,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.81";
 // Earth and 0.71 million km at Mars for one 170 mN thruster on 2 t.
 // Also in this version: the nearest-partner search of the junction links no
 // longer skips one satellite (simTopology.js, commit a77352a).
-export const PLAN_VERSION = 20;
+// v21 (2026-12-01): v2-design-pair-1t, THE SECOND SYSTEM AS CHOSEN. Julien
+// (2026-11-30): the pair, rings in Mars's plane, about 0.6 million km from the
+// Earth ring, one junction link per satellite. The junction ceiling goes as
+// 1/clearance^3: at 0.6 million km the direct junction passes about 420 Gbps
+// per ring at a laser factor of 100, and intermediate junction rings at Earth,
+// which take up the plane step, add up to about 40% (private/data/current/
+// paperplans/v17/make_distance_trade.py). The item builds that pair at
+// 1.28 Tbps (laser factor 128), line rate 10 Tbps, 0.71 million km kept at
+// Mars, junction rings sized automatically, on one geometry.
+export const PLAN_VERSION = 21;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -927,6 +936,19 @@ export const PAPER_PLAN = [
     settleMaxSec: 7200,
     expectedSats: 390000,
     estMin: 90,
+  },
+  {
+    id: "v2-design-pair-1t",
+    title: "Second system as chosen: pair on the node in Mars's plane at 1.28 Tbps, 0.6 million km from the Earth ring, line rate 10 Tbps, one geometry (flow ON)",
+    feeds: "The second system of the staged plan as designed: rings in Mars's plane, 0.6 million km from the Earth ring and 0.71 million km from the Mars ring, one junction link per satellite, junction rings sized automatically. 1 Tbps at a laser factor of 100 is 1.28 Tbps at 128. Fleet, junction rings, junction capacity per ring and delivered capacity.",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100,
+      "adapted_eccentric_rings.earth-side-clearance-x": 600000, "adapted_eccentric_rings.mars-side-clearance-x": 710000, "laser_technology.terminal-line-rate-gbps": 4 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: { budgetSec: 1500 } },
+    heavy: true,
+    settleMaxSec: 10800,
+    expectedSats: 390000,
+    estMin: 120,
   },
   // ── Placement figure: does a tuned ring profile keep its gain on other dates?
   //    Uniform placement and the four tuned profiles, same inputs otherwise, on
