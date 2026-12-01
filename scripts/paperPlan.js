@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.82";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.83";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -230,7 +230,16 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.82";
 // paperplans/v17/make_distance_trade.py). The item builds that pair at
 // 1.28 Tbps (laser factor 128), line rate 10 Tbps, 0.71 million km kept at
 // Mars, junction rings sized automatically, on one geometry.
-export const PLAN_VERSION = 21;
+// v22 (2026-12-01): v2-design-pair-1t-direct. The run of v21 gave what the
+// junction rule predicts: at 0.6 million km the junctions with the Earth ring
+// pass 608 and 590 Gbps of the 645 that each ring carries (rule: 610 and 590),
+// and one junction ring at Earth (50,086 satellites) closes them. The item of
+// v22 builds the same pair 0.5 million km from the Earth ring with the junction
+// rings off: by the rule its junctions close directly with a margin of 25%.
+// Flow solve off in both items: at this size (about 400,000 links) the worker
+// stops with "Invalid array length" after the links are built, so the row could
+// not settle; capacity is that of the routes.
+export const PLAN_VERSION = 22;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -944,11 +953,25 @@ export const PAPER_PLAN = [
     family: "Contoured transfer",
     sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100,
       "adapted_eccentric_rings.earth-side-clearance-x": 600000, "adapted_eccentric_rings.mars-side-clearance-x": 710000, "laser_technology.terminal-line-rate-gbps": 4 },
-    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: { budgetSec: 1500 } },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: false },
     heavy: true,
-    settleMaxSec: 10800,
+    settleMaxSec: 14400,
     expectedSats: 390000,
-    estMin: 120,
+    estMin: 150,
+  },
+  {
+    id: "v2-design-pair-1t-direct",
+    title: "Second system without a junction ring: pair on the node in Mars's plane at 1.28 Tbps, 0.5 million km from the Earth ring, junction rings off, one geometry",
+    feeds: "The second system at the distance where the junction rule says that the junctions with the Earth ring close directly (0.5 million km, margin of 25%): fleet and junction capacity per ring, to compare with v2-design-pair-1t (0.6 million km, one junction ring).",
+    family: "Contoured transfer",
+    sliders: { ...BASE, ...PAIR_NODE, "adapted_eccentric_rings.earth-mars-orbit-inclination-pct": 100,
+      "adapted_eccentric_rings.earth-side-clearance-x": 500000, "adapted_eccentric_rings.mars-side-clearance-x": 710000, "laser_technology.terminal-line-rate-gbps": 4,
+      "adapted_eccentric_rings.junction-ring-mode": "manual", "adapted_eccentric_rings.junction-ring-count": 0, "adapted_eccentric_rings.junction-ring-count-mars": 0 },
+    sens: { ringSegs: [{ start: 2, end: 2, step: 1 }], rate: { mode: "total", start: 1280000, end: 1280000, step: 1 }, placement: { cells: [{ e: 90, m: 90 }] }, flow: false },
+    heavy: true,
+    settleMaxSec: 7200,
+    expectedSats: 345000,
+    estMin: 60,
   },
   // ── Placement figure: does a tuned ring profile keep its gain on other dates?
   //    Uniform placement and the four tuned profiles, same inputs otherwise, on
