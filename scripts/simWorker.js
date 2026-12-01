@@ -9,18 +9,18 @@
 // Loaded as an ES module worker:
 //   new Worker(new URL("./simWorker.js", import.meta.url), { type: "module" })
 
-import { SimSolarSystem } from "./simSolarSystem.js?v=5.83";
-import { SimSatellites } from "./simSatellites.js?v=5.83";
-import { SimLinkBudget } from "./simLinkBudget.js?v=5.83";
-import { SimNetwork } from "./simNetwork.js?v=5.83";
-import { SimDeployment } from "./simDeployment.js?v=5.83";
-import { SimMissionValidator } from "./simMissionValidator.js?v=5.83";
-import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.83";
-import { minOf } from "./simMath.js?v=5.83";
-import { buildFlowSummary } from "./simMaxFlow.js?v=5.83";
-import { linksToThumbData } from "./simThumbs.js?v=5.83";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.83";
-import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.83";
+import { SimSolarSystem } from "./simSolarSystem.js?v=5.84";
+import { SimSatellites } from "./simSatellites.js?v=5.84";
+import { SimLinkBudget } from "./simLinkBudget.js?v=5.84";
+import { SimNetwork } from "./simNetwork.js?v=5.84";
+import { SimDeployment } from "./simDeployment.js?v=5.84";
+import { SimMissionValidator } from "./simMissionValidator.js?v=5.84";
+import { DEFAULTS as FTRADE_DEFAULTS, terminalForFactor } from "./simFTrade.js?v=5.84";
+import { minOf } from "./simMath.js?v=5.84";
+import { buildFlowSummary } from "./simMaxFlow.js?v=5.84";
+import { linksToThumbData } from "./simThumbs.js?v=5.84";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.84";
+import { planetRingRequiredMbps, junctionDeficits } from "./slidersData.js?v=5.84";
 
 // --- State (initialized lazily on the first compute) ---
 let simLinkBudget = null;

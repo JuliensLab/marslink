@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.83";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.84";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -239,7 +239,17 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.83";
 // Flow solve off in both items: at this size (about 400,000 links) the worker
 // stops with "Invalid array length" after the links are built, so the row could
 // not settle; capacity is that of the routes.
-export const PLAN_VERSION = 22;
+// v23 (2026-12-01): two items asked by Julien. (1) fig-fleet-picture: "we need
+// to add an image of this [a swarm in the same window], including the edge
+// network the starships create". A fleet item may now ask for the picture of
+// the fleet (`fleet.picture`): the positions of the ships, the relay satellite
+// each one points its network terminal at, and the links between ships; with
+// `snapshot`, the row also keeps every satellite and every link of the
+// network. (2) fig5-ridge-flow-dates: "The scaling laws are measured on one
+// date. Why can't we measure on several dates?" The builds of the fit of the
+// concentric law (20 to 70 rings, flow solve on) on four other dates of the
+// synodic period.
+export const PLAN_VERSION = 23;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -294,6 +304,10 @@ export const SYNODIC_DATES = [
   "2027-12-21T12:00:00Z", "2028-02-24T12:00:00Z", "2028-04-29T12:00:00Z", "2028-07-03T12:00:00Z", "2028-09-06T12:00:00Z",
   "2028-11-10T12:00:00Z", "2029-01-14T12:00:00Z", "2029-03-20T12:00:00Z",
 ];
+
+// Four dates of SYNODIC_DATES, a quarter of a synodic period apart, on which the
+// concentric sizing law is measured again (the plan epoch is the fifth).
+export const LAW_DATES = ["2027-08-13T12:00:00Z", "2028-02-24T12:00:00Z", "2028-09-06T12:00:00Z", "2029-03-20T12:00:00Z"];
 
 export const PLACEMENT_DATES = [
   "1999-12-31T12:00:00Z", "2000-01-01T12:00:00Z", "2000-01-04T12:00:00Z", "2000-01-15T12:00:00Z", "2000-03-01T12:00:00Z",
@@ -409,6 +423,39 @@ export const PAPER_PLAN = [
     heavy: true,
     settleMaxSec: 1800,
     estMin: 45,
+  },
+  {
+    id: "fig5-ridge-flow-dates",
+    title: "Concentric scaling with the flow solve on, 20 to 70 rings, on four other dates of the synodic period",
+    feeds: "The sizing law of the concentric family on other dates. The fit of delivered capacity against relay satellites (20 to 70 rings) was made on 30 January 2027 only (fig5-ridge-flow); these are the same builds on four dates a quarter of a synodic period apart.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    dates: LAW_DATES,
+    sens: {
+      ringSegs: [{ start: 20, end: 70, step: 10 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 180 },
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 100,
+  },
+  {
+    id: "fig-fleet-picture",
+    title: "Picture of a fleet in transit on the first system: the ships, their links to the network and the links between ships (200 and 1,000 spacecraft)",
+    feeds: "Figure of a fleet in the same window: the concentric system of 1 Gbps (22 rings) three months after the window of October 2026, with the position of every ship, the relay satellite each ship points at, and the links between ships. The row also keeps every satellite and every link of the network.",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    fleet: { ships: [200, 1000], terminals: [1, 3], picture: true },
+    snapshot: true,
+    sens: {
+      ringSegs: [{ start: 22, end: 22, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: false,
+    },
+    estMin: 3,
   },
   {
     id: "fig9-transfer",

@@ -7,10 +7,10 @@
 // available. The fleet sim is cheap and deterministic, so it is recomputed only
 // when its config changes; per-frame work is just propagating in-transit ships.
 
-import { simulateFleet } from "./simFleet.js?v=5.83";
-import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.83";
-import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.83";
-import { allocateShipMesh } from "./simShipNetwork.js?v=5.83";
+import { simulateFleet } from "./simFleet.js?v=5.84";
+import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.84";
+import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.84";
+import { allocateShipMesh } from "./simShipNetwork.js?v=5.84";
 
 // Default manufacturing ramp (interplanetary Starships built per year), shared
 // with the editable chart of the "Spacecraft flights" section (simUi). Anchors
@@ -248,7 +248,7 @@ export class SimFlightController {
    * several. With three terminals, also the rate of one ship transmitting alone
    * through its neighbours' links, on a sample of ships.
    */
-  measureFleet({ earthEle, marsEle, planets, satellites, possibleLinks, simLinkBudget, simDate, ships = 300, terminals = [1, 3], sigmaDays = 10, seed = 1, sample = 12 }) {
+  measureFleet({ earthEle, marsEle, planets, satellites, possibleLinks, simLinkBudget, simDate, ships = 300, terminals = [1, 3], sigmaDays = 10, seed = 1, sample = 12, picture = false }) {
     if (!earthEle || !marsEle || !possibleLinks || !possibleLinks.length) return null;
     const DAY = 86400000;
     // The window in flight at simDate: the last Earth→Mars departure before it.
@@ -335,6 +335,22 @@ export class SimFlightController {
       if (mesh.length) {
         entry.shipLinks = mesh.length;
         entry.shipLinkAU = mesh.map((l) => r4(l.distanceAU));
+        // Picture of the fleet, when a plan item asks for one (fleet.picture): where every ship is, which relay
+        // satellite its network terminal points at, and which ships its two other terminals point at. Positions in
+        // AU, heliocentric; a relay link gives the index of the ship and the position of the satellite.
+        if (picture) {
+          const r6 = (v) => Math.round(v * 1e6) / 1e6;
+          const index = new Map(shipNodes.map((n, i) => [n.id, i]));
+          const posOf = new Map(rooted.map((n) => [n.id, n.position]));
+          out.picture = {
+            unit: "AU, heliocentric", terminals: t,
+            ships: shipNodes.map((n) => [r6(n.position.x), r6(n.position.y), r6(n.position.z)]),
+            relayLinks: res.alloc.links.map((l) => { const p = posOf.get(l.from); return p ? [index.get(l.to), r6(p.x), r6(p.y), r6(p.z), r3(rate(l.distanceAU), 1000)] : null; }).filter(Boolean),
+            relayLinkFields: ["ship: index in ships", "x of the relay satellite", "y", "z", "rate of the link in Mbps"],
+            shipLinks: mesh.map((l) => [index.get(l.from), index.get(l.to), r3(rate(l.distanceAU), 1000)]),
+            shipLinkFields: ["ship: index in ships", "ship: index in ships", "rate of the link in Mbps"],
+          };
+        }
         // One ship transmitting alone, the others silent but relaying: limited by
         // its own terminals (its network link plus its links to neighbours).
         const step = Math.max(1, Math.floor(reached.length / Math.max(1, sample)));
