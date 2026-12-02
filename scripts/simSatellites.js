@@ -1,7 +1,7 @@
 // simSatellites.js
 
-import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.87";
-import { SIM_CONSTANTS } from "./simConstants.js?v=5.87";
+import { helioCoords, positionFromSolarAngle } from "./simOrbits.js?v=5.88";
+import { SIM_CONSTANTS } from "./simConstants.js?v=5.88";
 
 export class SimSatellites {
   constructor(simLinkBudget, planets) {
@@ -1098,10 +1098,14 @@ export class SimSatellites {
       for (const [planetName, pinDeg] of Object.entries(this.planetAngleOverrides)) {
         const planet = planetName === "Mars" ? this.Mars : this.Earth;
         let dt = 0;
-        for (let it = 0; it < 5; it++) {
+        // The step uses the mean motion, so each one leaves a share of the error equal to the deviation of the
+        // true rate (about a fifth for Mars near its perihelion). Five steps, the limit until 2026-12-02, left
+        // Mars up to 33,000 km from its slot when the pin was far from the planet's position on the date; the
+        // loop now runs until the error is under 1e-6 degree (a few km), which takes about ten steps at most.
+        for (let it = 0; it < 40; it++) {
           const L = helioCoords(planet, atShift(dt)).solarAngle;
           const d = ((pinDeg - L + 540) % 360) - 180;
-          dt += d / planet.n; // mean motion (deg/day); true-rate deviation converges in 2-3 steps
+          dt += d / planet.n; // mean motion (deg/day)
           if (Math.abs(d) < 1e-6) break;
         }
         if (Number.isFinite(dt)) ringShift[planetName === "Mars" ? "ring_mars" : "ring_earth"] = dt;

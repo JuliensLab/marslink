@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.87";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.88";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -266,7 +266,7 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.87";
 // 339,000 satellites) on the real dates of the trip, and
 // v2-fleet-transit-10g, the same rings built for 10 Gbps, a ten-minute check of
 // the same measurement before the long run.
-export const PLAN_VERSION = 25;
+export const PLAN_VERSION = 26;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -1157,6 +1157,51 @@ export const PAPER_PLAN = [
       flow: false,
     },
     estMin: 5,
+  },
+  // ── v26 (2026-12-02): after the second independent read of the short paper, and Julien's answers of that day.
+  // (1) The pin correction (simSatellites.updateSatellitesPositions): the items that pin the planets at a longitude are
+  //     measured again; their definitions do not change (request in the paper's data folder, paperplans/v26).
+  // (2) Where a concentric build loses against its closed form. In every build with a flow solve the maximum flow
+  //     fills the two links from Earth to its ring, which are sized on the routes of the relay rings, before it fills
+  //     the relay network. These items size the planetary rings by hand, for the capacity of the junction between the
+  //     Earth ring and the first relay ring (one link per route), so that the flow shows what the relay network itself
+  //     can carry.
+  ...[[10, 300], [22, 2200], [30, 4700], [50, 15500], [70, 32000]].map(([rings, mbps]) => ({
+    id: `conc-flow-planet-${rings}`,
+    title: `Concentric ${rings} rings with planetary rings sized by hand for ${mbps.toLocaleString("en-US")} Mbps between neighbors (flow ON)`,
+    feeds: "What the concentric relay network can carry when the planetary rings are not the limit: the same build as fig5-ridge-flow at this ring count, with the planetary rings sized for the capacity of the junction between the Earth ring and the first relay ring instead of half the capacity of the routes. Read with the delivered capacity of fig5-ridge-flow and with the interfaces of the flow card.",
+    family: "Contoured concentric",
+    sliders: { ...BASE, "relay_type.planet_sizing": "off", "ring_earth.requiredmbpsbetweensats": mbps, "ring_mars.requiredmbpsbetweensats": mbps },
+    sens: {
+      ringSegs: [{ start: rings, end: rings, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 300 },
+    },
+    heavy: rings >= 50,
+    settleMaxSec: 1800,
+    estMin: rings >= 50 ? 12 : 3,
+  })),
+  // (3) A fleet in transit against the number of transfer rings. Julien, on "V2 does not replace V1 for spacecraft in
+  //     transit": "let's compare. Looks like with enough rings, it would." The pair at 10 Gbps is v2-fleet-transit-10g.
+  {
+    id: "fleet-transit-rings-10g",
+    title: "A fleet along its transit on transfer systems of 4, 10, 20 and 40 rings sized for 10 Gbps: ten snapshots (200 and 1,000 spacecraft)",
+    feeds: "How many transfer rings it takes to serve a fleet in transit: the rate of the whole fleet and the latency to Earth and to Mars at the ten dates of the trip, on fans of 4, 10, 20 and 40 rings of 10 Gbps, beside the pair of 10 Gbps (v2-fleet-transit-10g), the pair at full scale (v2-fleet-transit-snapshots) and the concentric system of 1 Gbps (fleet-transit-snapshots).",
+    family: "Contoured transfer",
+    sliders: { ...BASE },
+    // the rate of one spacecraft alone is not needed here: three spacecraft per date keep the step short
+    fleet: { ships: [200, 1000], terminals: [1, 3], sample: 3 },
+    dates: TRANSIT_DATES,
+    sens: {
+      ringSegs: [{ start: 4, end: 4, step: 1 }, { start: 10, end: 20, step: 10 }, { start: 40, end: 40, step: 1 }],
+      rate: { mode: "total", start: 10000, end: 10000, step: 1 },
+      placement: "current",
+      flow: false,
+    },
+    heavy: true,
+    settleMaxSec: 1800,
+    estMin: 120,
   },
   {
     id: "fig14-coverage",

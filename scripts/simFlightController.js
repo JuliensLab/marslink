@@ -7,10 +7,10 @@
 // available. The fleet sim is cheap and deterministic, so it is recomputed only
 // when its config changes; per-frame work is just propagating in-transit ships.
 
-import { simulateFleet } from "./simFleet.js?v=5.87";
-import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.87";
-import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.87";
-import { allocateShipMesh } from "./simShipNetwork.js?v=5.87";
+import { simulateFleet } from "./simFleet.js?v=5.88";
+import { shipPositionAt, findDepartureWindows } from "./simTransfer.js?v=5.88";
+import { extractRootedBackbone, buildShipNodes, computeShipAccessStats, multipathRates } from "./simShipLinks.js?v=5.88";
+import { allocateShipMesh } from "./simShipNetwork.js?v=5.88";
 
 // Default manufacturing ramp (interplanetary Starships built per year), shared
 // with the editable chart of the "Spacecraft flights" section (simUi). Anchors
