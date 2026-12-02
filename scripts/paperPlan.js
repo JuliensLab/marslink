@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.89";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.90";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -266,7 +266,7 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.89";
 // 339,000 satellites) on the real dates of the trip, and
 // v2-fleet-transit-10g, the same rings built for 10 Gbps, a ten-minute check of
 // the same measurement before the long run.
-export const PLAN_VERSION = 26;
+export const PLAN_VERSION = 27;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -1163,15 +1163,19 @@ export const PAPER_PLAN = [
   //     measured again; their definitions do not change (request in the paper's data folder, paperplans/v26).
   // (2) Where a concentric build loses against its closed form. In every build with a flow solve the maximum flow
   //     fills the two links from Earth to its ring, which are sized on the routes of the relay rings, before it fills
-  //     the relay network. These items size the planetary rings by hand, for the capacity of the junction between the
-  //     Earth ring and the first relay ring (one link per route), so that the flow shows what the relay network itself
-  //     can carry.
-  ...[[10, 300], [22, 2200], [30, 4700], [50, 15500], [70, 32000]].map(([rings, mbps]) => ({
+  //     the relay network. These items switch the automatic sizing of the planetary rings off. The rings then stay at
+  //     the first estimate that applySimpleDefaults writes for the ring count (half of what the routes would carry if
+  //     each had the rate of one radial hop), which gives the two links at Earth more than twice the flow, so that the
+  //     flow shows what the relay network itself can carry.
+  //     v26 wrote rates by hand for the planetary rings in these items; they were not used, because
+  //     applySimpleDefaults writes its own after the item's sliders (seen in the capacity of the planet links of the
+  //     rows). v27 removes them and says what the builds are; the builds themselves are the same.
+  ...[10, 22, 30, 50, 70].map((rings) => ({
     id: `conc-flow-planet-${rings}`,
-    title: `Concentric ${rings} rings with planetary rings sized by hand for ${mbps.toLocaleString("en-US")} Mbps between neighbors (flow ON)`,
-    feeds: "What the concentric relay network can carry when the planetary rings are not the limit: the same build as fig5-ridge-flow at this ring count, with the planetary rings sized for the capacity of the junction between the Earth ring and the first relay ring instead of half the capacity of the routes. Read with the delivered capacity of fig5-ridge-flow and with the interfaces of the flow card.",
+    title: `Concentric ${rings} rings with the planetary rings at the simulator's first estimate, automatic sizing off (flow ON)`,
+    feeds: "What the concentric relay network can carry when the planetary rings are not the limit: the same build as fig5-ridge-flow at this ring count, with the automatic sizing of the planetary rings off, so that the two links at each planet offer more than twice the flow. Read with the delivered capacity of fig5-ridge-flow (conc-flow-auto-22 for 22 rings) and with the interfaces of the flow card.",
     family: "Contoured concentric",
-    sliders: { ...BASE, "relay_type.planet_sizing": "off", "ring_earth.requiredmbpsbetweensats": mbps, "ring_mars.requiredmbpsbetweensats": mbps },
+    sliders: { ...BASE, "relay_type.planet_sizing": "off" },
     sens: {
       ringSegs: [{ start: rings, end: rings, step: 1 }],
       rate: null,
@@ -1180,8 +1184,22 @@ export const PAPER_PLAN = [
     },
     heavy: rings >= 50,
     settleMaxSec: 1800,
-    estMin: rings >= 50 ? 12 : 3,
+    estMin: rings >= 50 ? 5 : 2,
   })),
+  {
+    id: "conc-flow-auto-22",
+    title: "Concentric 22 rings as sized by the simulator, flow ON, on the date of the scaling law",
+    feeds: "The reference of conc-flow-planet-22: the same 22 rings with the planetary rings sized by the simulator, on 30 January 2027 (fig5-ridge-flow has 20 and 30 rings, not 22).",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: 22, end: 22, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 300 },
+    },
+    estMin: 2,
+  },
   // (3) A fleet in transit against the number of transfer rings. Julien, on "V2 does not replace V1 for spacecraft in
   //     transit": "let's compare. Looks like with enough rings, it would." The pair at 10 Gbps is v2-fleet-transit-10g.
   {
