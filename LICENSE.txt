@@ -1,0 +1,25 @@
+Marslink simulator - licence
+
+Copyright (c) 2026 Dynamik Orbits (Julien Villa-Massone, Matthieu Richard). https://marslink.io
+
+The Marslink simulator is free to use, study, change and share for research, teaching and any other
+noncommercial purpose. Two licences apply.
+
+1. The code of the simulator (this repository, except scripts/imported/):
+   PolyForm Noncommercial License 1.0.0
+   https://polyformproject.org/licenses/noncommercial/1.0.0
+
+2. The texts, the pictures and the data shown by the simulator or exported from it:
+   Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
+   https://creativecommons.org/licenses/by-nc/4.0/
+
+Required Notice: Copyright (c) 2026 Dynamik Orbits (https://marslink.io)
+
+Commercial use is not covered by these licences. For a commercial licence, contact Dynamik Orbits.
+
+The libraries in scripts/imported/ (three.js, Chart.js, Draco, JSZip) are the work of their authors and keep
+their own licences.
+
+When you use the simulator or its results in a publication, please cite the paper that describes it:
+J. Villa-Massone, M. Richard, "Marslink: Design and Staged Deployment of an Earth-Mars Optical Relay
+Constellation". The reference of the published version will be given at https://marslink.io/paper.

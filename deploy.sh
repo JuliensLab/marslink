@@ -26,6 +26,7 @@ mkdir -p "$DEST"
 # Files / dirs to ship. Everything else is excluded by default.
 INCLUDE=(
     "index.html"
+    "LICENSE.txt"
     "styles.css"
     ".htaccess"
     "scripts"
