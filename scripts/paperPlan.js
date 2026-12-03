@@ -1,4 +1,4 @@
-import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.90";
+import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.91";
 // paperPlan.js — the paper's measurement plan: every simulation the figures and
 // tables of the AA paper need, as data the "Measure all" runner executes in
 // sequence through the LIVE (sliders) path. One plan item = one measurement SET
@@ -266,7 +266,14 @@ import { TUNED_PROFILES } from "./paperPlanProfiles.js?v=5.90";
 // 339,000 satellites) on the real dates of the trip, and
 // v2-fleet-transit-10g, the same rings built for 10 Gbps, a ten-minute check of
 // the same measurement before the long run.
-export const PLAN_VERSION = 27;
+// v28 (2026-12-04): the concentric family at 95 and 120 rings with time for the
+// flow solve to finish. fig5-ridge-flow gave the solve 120 s and it timed out at
+// these two sizes, so the paper showed the routes of the relay rings alone there.
+// Julien, on that sentence of the paper: "Can we solve this?", then "re-run".
+// Four items: conc-flow-auto-95/120 (as sized by the simulator, like
+// fig5-ridge-flow) and conc-flow-planet-95/120 (planetary rings at the first
+// estimate, like conc-flow-planet-*), flow budget 3,600 s.
+export const PLAN_VERSION = 28;
 
 // TIME MODEL (fitted on the v2 campaign's 103 clean timed rows, 2026-07-30):
 // per-scenario settle wall time is LINEAR in fleet size — t ≈ 0.64 ms × sats
@@ -1200,6 +1207,40 @@ export const PAPER_PLAN = [
     },
     estMin: 2,
   },
+  // ── v28 (2026-12-04): 95 and 120 rings with the flow solve given time to finish (fig5-ridge-flow timed out there
+  //     at 120 s). As sized by the simulator, then with the planetary rings at the first estimate.
+  ...[95, 120].map((rings) => ({
+    id: `conc-flow-auto-${rings}`,
+    title: `Concentric ${rings} rings as sized by the simulator, flow ON with time to finish (3,600 s)`,
+    feeds: "The concentric scaling figure and Section 5.2 of the paper: the delivered capacity at 95 and 120 rings, where fig5-ridge-flow timed out and only the routes of the relay rings alone were known. Read with the junction with the Earth ring (capacityCard / flowCard interfaces).",
+    family: "Contoured concentric",
+    sliders: { ...BASE },
+    sens: {
+      ringSegs: [{ start: rings, end: rings, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 3600 },
+    },
+    heavy: true,
+    settleMaxSec: 7200,
+    estMin: rings >= 120 ? 60 : 30,
+  })),
+  ...[95, 120].map((rings) => ({
+    id: `conc-flow-planet-${rings}`,
+    title: `Concentric ${rings} rings with the planetary rings at the simulator's first estimate, automatic sizing off (flow ON, 3,600 s)`,
+    feeds: "As conc-flow-planet-10 to 70, at 95 and 120 rings: what the relay network delivers when the planetary rings are not the limit, beside conc-flow-auto-95/120.",
+    family: "Contoured concentric",
+    sliders: { ...BASE, "relay_type.planet_sizing": "off" },
+    sens: {
+      ringSegs: [{ start: rings, end: rings, step: 1 }],
+      rate: null,
+      placement: "current",
+      flow: { budgetSec: 3600 },
+    },
+    heavy: true,
+    settleMaxSec: 7200,
+    estMin: rings >= 120 ? 60 : 30,
+  })),
   // (3) A fleet in transit against the number of transfer rings. Julien, on "V2 does not replace V1 for spacecraft in
   //     transit": "let's compare. Looks like with enough rings, it would." The pair at 10 Gbps is v2-fleet-transit-10g.
   {

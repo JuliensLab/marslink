@@ -5,18 +5,18 @@ import {
   junctionDeficits,
   mapSliderValueToUserFacing as mapToUserFacing,
   mapUserFacingToSliderValue as mapToSliderInternal,
-} from "./slidersData.js?v=5.90";
-import { LukashianClock } from "./lukashianTime.js?v=5.90";
-import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.90";
-import { SensitivityPool } from "./sensitivityPool.js?v=5.90";
-import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.90";
-import { minOf } from "./simMath.js?v=5.90";
-import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.90";
-import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.90";
-import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.90";
-import { archiveStore } from "./simArchiveStore.js?v=5.90";
-import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.90";
-import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.90";
+} from "./slidersData.js?v=5.91";
+import { LukashianClock } from "./lukashianTime.js?v=5.91";
+import { wireAuthUi, isAuthed, openLoginPopup } from "./auth.js?v=5.91";
+import { SensitivityPool } from "./sensitivityPool.js?v=5.91";
+import { ensureState as ensureSimWorkerState, runScenario as runScenarioInProcess } from "./simWorker.js?v=5.91";
+import { minOf } from "./simMath.js?v=5.91";
+import { buildFlowSummary, subnetUseLines } from "./simMaxFlow.js?v=5.91";
+import { linksToThumbData, renderThumbDataURL } from "./simThumbs.js?v=5.91";
+import { EARTH_MARS_CLOSEST_APPROACH_DEG } from "./simOrbits.js?v=5.91";
+import { archiveStore } from "./simArchiveStore.js?v=5.91";
+import { PAPER_PLAN, PLAN_VERSION, BASE_DOC, PLAN_EPOCH_ISO, heaviestUnit } from "./paperPlan.js?v=5.91";
+import { MFG_YEARS, MFG_SCALE, MFG_DEFAULT_ANCHORS, manufacturingFromAnchors } from "./simFlightController.js?v=5.91";
 
 // Measurement runner, shared between windows through localStorage.
 const MEASURE_LOCK_KEY = "marslinkMeasureLock";   // {id, at}: heartbeat of the window that is measuring
@@ -385,7 +385,7 @@ export class SimUi {
         closeReportPanel();
         ftradePanel.hidden = false;
         ftradePanel.setAttribute("aria-hidden", "false");
-        import("./simFTrade.js?v=5.90").then((m) =>
+        import("./simFTrade.js?v=5.91").then((m) =>
           m.renderFTradePanel(document.getElementById("ftrade-panel-body")));
       } else if (mode === "report") {
         closeDrawer();
@@ -2338,9 +2338,11 @@ export class SimUi {
               // The slider stops at 20 s; a sweep or plan item may ask for more (a
               // 57,000-satellite concentric build at conjunction does not solve in
               // 20 s), so the slider's limit is lifted for the run like any other
-              // swept value. Capped at 300 s per solve phase.
+              // swept value. Capped at 3,600 s per solve phase (300 s until plan v28:
+              // the concentric builds of 95 and 120 rings, 186,000 and 290,000
+              // satellites, did not solve in 120 s).
               const curBudget = parseFloat(this.sliders.simulation?.calctimeSec?.value);
-              const wantBudget = Number.isFinite(flowMs) ? Math.min(300, Math.max(5, flowMs / 1000)) : 20;
+              const wantBudget = Number.isFinite(flowMs) ? Math.min(3600, Math.max(5, flowMs / 1000)) : 20;
               if (!(curBudget >= wantBudget)) {
                 this._liftSliderMax("simulation.calctimeSec", wantBudget);
                 w["simulation.calctimeSec"] = wantBudget;
@@ -6728,7 +6730,7 @@ export class SimUi {
     // Earth/Mars use their seeded values here; each accepted best then refines them below.
     previewAccepted(initialWeights);
 
-    const { solveBandDistribution } = await import("./bandSolver.js?v=5.90");
+    const { solveBandDistribution } = await import("./bandSolver.js?v=5.91");
     let result = null;
     try {
       result = await solveBandDistribution({
