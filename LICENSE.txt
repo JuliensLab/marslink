@@ -15,7 +15,8 @@ noncommercial purpose. Two licences apply.
 
 Required Notice: Copyright (c) 2026 Dynamik Orbits SAS (https://marslink.io)
 
-Commercial use is not covered by these licences. For a commercial licence, contact Dynamik Orbits SAS.
+Commercial use is not covered by these licences. For a commercial licence, contact Dynamik Orbits SAS,
+15 rue des Halles, 75001 Paris, France.
 
 The libraries in scripts/imported/ (three.js, Chart.js, Draco, JSZip) are the work of their authors and keep
 their own licences.
